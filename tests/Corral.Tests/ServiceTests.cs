@@ -249,6 +249,41 @@ public class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CoolingProfileIsRefusedForStandardAccountAndValidatedForAdmin()
+    {
+        WriteQuietConfig();
+        var power = new FakeCoolingPower { Active = Guid.Parse("381b4222-f694-41f0-9685-ff5bb260df2e") };
+        using var host = new ServiceHost(dir, pipe, new PolicySet(), powerApi: power, isAdmin: _ => false);
+        host.Start();
+        using var standard = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        standard.Start();
+        standard.SetCooling(CoolingProfile.Quiet);
+        Assert.Contains("administr", await standard.ApplyAsync(standard.InitialSettings) ?? ""); // barrière : même pipe, dans l'ordre
+        Assert.Empty(power.Created);
+        Assert.Empty(power.Values);
+    }
+
+    [Fact]
+    public async Task CoolingProfileOutsideTheEnumIsRefused()
+    {
+        WriteQuietConfig();
+        var power = new FakeCoolingPower { Active = Guid.Parse("381b4222-f694-41f0-9685-ff5bb260df2e") };
+        using var host = new ServiceHost(dir, pipe, new PolicySet(), powerApi: power, isAdmin: _ => true);
+        host.Start();
+        using var admin = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        admin.Start();
+        admin.SetCooling((CoolingProfile)99);
+        Assert.Null(await admin.ApplyAsync(admin.InitialSettings)); // barrière
+        Assert.Empty(power.Created);
+        Assert.Empty(power.Values);
+        Assert.Equal(Guid.Parse("381b4222-f694-41f0-9685-ff5bb260df2e"), power.Active);
+
+        admin.SetCooling(CoolingProfile.Quiet);
+        Assert.Null(await admin.ApplyAsync(admin.InitialSettings));
+        Assert.Equal(CoolingPlans.PlanOf(CoolingProfile.Quiet), power.Active);
+    }
+
+    [Fact]
     public void FailedSaveIsReportedNotSilent()
     {
         WriteQuietConfig();

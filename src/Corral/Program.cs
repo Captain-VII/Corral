@@ -154,6 +154,12 @@ static class Program
         // Restaure tout si Windows ferme la session sans passer par « Quitter ».
         SystemEvents.SessionEnding += (_, _) => engine.Stop();
         Application.ApplicationExit += (_, _) => engine.Stop();
+        engine.CoolingOriginalChanged += original =>
+        {
+            settings.CoolingOriginal = original;
+            try { store.Save(settings); }
+            catch (Exception ex) { Log.Error("Enregistrement de la configuration", ex); }
+        };
 
         Application.Run(new TrayContext(engine, store, settings, startHidden: (args.Contains("--minimized") || justUpdated) && !restarted, justUpdated));
     }

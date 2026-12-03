@@ -101,6 +101,15 @@ public sealed class ServiceHost : IDisposable
         engine.ProBalanceActed += (names, cpu) => server.Broadcast(new PipeMessage { Type = MessageType.Acted, Names = names.ToArray(), Value = cpu });
         engine.GameModeChanged += (active, trigger) => server.Broadcast(new PipeMessage { Type = MessageType.GameChanged, Flag = active, Text = trigger });
         engine.Notification += (title, message) => server.Broadcast(new PipeMessage { Type = MessageType.Notify, Text = title, Text2 = message });
+        engine.CoolingOriginalChanged += original =>
+        {
+            lock (sync) // le service garde le plan d'origine dans sa configuration, comme les autres réglages
+            {
+                settings.CoolingOriginal = original;
+                try { store.Save(settings); }
+                catch (Exception ex) { Log.Error("Enregistrement de la configuration", ex); }
+            }
+        };
         Log.Written += OnLog;
         server.Connected += OnConnected;
         server.Received += OnReceived;
@@ -253,6 +262,14 @@ public sealed class ServiceHost : IDisposable
                 if (!Refuse(client, m.Type))
                     engine.SetGameMode(m.Flag);
                 break;
+            case MessageType.Cooling:
+                if (Refuse(client, m.Type))
+                    break;
+                if (Enum.IsDefined(m.Cooling))
+                    engine.SetCooling(m.Cooling);
+                else
+                    Log.Warn(Tr("Profil de refroidissement inconnu : commande refusée", "Unknown cooling profile: command refused"));
+                break;
             case MessageType.Clean:
                 // Vide le cache et allège les programmes de toutes les sessions, sans délai entre deux demandes
                 if (!Refuse(client, m.Type))
@@ -283,6 +300,7 @@ public sealed class ServiceHost : IDisposable
         lock (sync)
         {
             Fleet.Apply(incoming, fleet); // les sections imposées par le parc ne se modifient pas depuis le poste
+            incoming.CoolingOriginal = settings.CoolingOriginal; // tenu par le service (SetCooling), une interface peut avoir une copie ancienne
             settings = incoming;
             if (fresh)
             {
