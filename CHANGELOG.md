@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 3.7.0
 
 - **Refroidissement : profils Silencieux, Équilibré et Performance.** Menu de la zone de notification, à côté du Mode Jeu. Chaque profil est un plan d'alimentation Corral dédié ; le plan de l'utilisateur n'est jamais modifié, et « Aucun » le rétablit.
 
