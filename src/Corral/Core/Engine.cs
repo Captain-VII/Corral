@@ -170,28 +170,27 @@ public sealed class Engine : IEngine, IDisposable
     /// </summary>
     public void SetCooling(CoolingProfile profile)
     {
+        Guid? changed = null;
         lock (sync)
         {
             // Le plan de l'utilisateur est celui qu'une demande a remplacé, s'il y en a une
             var current = power.Original ?? powerApi.GetActive();
             if (current is { } c && !CoolingPlans.IsCorralPlan(c) && c != coolingOriginal)
-            {
-                coolingOriginal = c;
-                CoolingOriginalChanged?.Invoke(c);
-            }
+                changed = coolingOriginal = c;
+            // Un plan mémorisé (config.json) qui n'existe plus, ou un GUID inventé, n'est jamais activé
+            var original = coolingOriginal is { } o && powerApi.Plans().Any(p => p.Id == o) ? coolingOriginal : null;
             Guid? plan = profile == CoolingProfile.None
-                ? coolingOriginal
-                : CoolingPlans.Prepare(powerApi, profile, coolingOriginal ?? CoolingPlans.WindowsBalanced);
+                ? original
+                : CoolingPlans.Prepare(powerApi, profile, original ?? CoolingPlans.WindowsBalanced);
             if (plan is not { } target)
-            {
                 Log.Warn(Tr("Profil de refroidissement non appliqué : plan introuvable", "Cooling profile not applied: plan not found"), LogCategory.Power);
-                return;
-            }
-            if (power.Original != null)
+            else if (power.Original != null)
                 power.SetOriginal(target);
             else if (powerApi.SetActive(target))
                 Log.Info(Tr($"Profil de refroidissement : {profile}", $"Cooling profile: {profile}"), LogCategory.Power);
         }
+        if (changed != null)
+            CoolingOriginalChanged?.Invoke(changed); // hors verrou : le service enregistre la configuration sous le sien
     }
 
     public void Start()
