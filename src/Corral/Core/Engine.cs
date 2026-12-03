@@ -60,6 +60,9 @@ public sealed class Engine : IEngine, IDisposable
 
     readonly object sync = new();
     readonly PowerPlanManager power;
+    readonly IPowerPlanApi powerApi;
+    /// <summary>Plan d'alimentation de l'utilisateur, gardé pour le profil « Aucun » (voir <see cref="SetCooling"/>).</summary>
+    Guid? coolingOriginal;
     readonly ProBalanceLogic proBalance = new();
     readonly SystemCpuSampler systemCpu = new();
     readonly Func<int> foregroundPid;
@@ -121,6 +124,8 @@ public sealed class Engine : IEngine, IDisposable
     public Engine(Settings settings, IPowerPlanApi powerApi, string? powerStateFile = null, Func<int>? foregroundPid = null, Func<DateTime>? clock = null)
     {
         this.settings = settings;
+        this.powerApi = powerApi;
+        coolingOriginal = settings.CoolingOriginal;
         power = new PowerPlanManager(powerApi, powerStateFile);
         this.foregroundPid = foregroundPid ?? Native.GetForegroundPid;
         now = clock ?? (() => DateTime.UtcNow);
@@ -154,6 +159,38 @@ public sealed class Engine : IEngine, IDisposable
     public bool GameModeManual
     {
         get { lock (sync) return gameManual; }
+    }
+
+    /// <summary>Le plan d'origine de l'utilisateur vient de changer : à enregistrer dans la configuration.</summary>
+    public event Action<Guid?>? CoolingOriginalChanged;
+
+    /// <summary>
+    /// Applique un profil de refroidissement. Si le Mode Jeu ou une règle impose déjà un plan, il reste prioritaire :
+    /// seul le plan à restaurer ensuite change.
+    /// </summary>
+    public void SetCooling(CoolingProfile profile)
+    {
+        Guid? changed = null;
+        lock (sync)
+        {
+            // Le plan de l'utilisateur est celui qu'une demande a remplacé, s'il y en a une
+            var current = power.Original ?? powerApi.GetActive();
+            if (current is { } c && !CoolingPlans.IsCorralPlan(c) && c != coolingOriginal)
+                changed = coolingOriginal = c;
+            // Un plan mémorisé (config.json) qui n'existe plus, ou un GUID inventé, n'est jamais activé
+            var original = coolingOriginal is { } o && powerApi.Plans().Any(p => p.Id == o) ? coolingOriginal : null;
+            Guid? plan = profile == CoolingProfile.None
+                ? original
+                : CoolingPlans.Prepare(powerApi, profile, original ?? CoolingPlans.WindowsBalanced);
+            if (plan is not { } target)
+                Log.Warn(Tr("Profil de refroidissement non appliqué : plan introuvable", "Cooling profile not applied: plan not found"), LogCategory.Power);
+            else if (power.Original != null)
+                power.SetOriginal(target);
+            else if (powerApi.SetActive(target))
+                Log.Info(Tr($"Profil de refroidissement : {profile}", $"Cooling profile: {profile}"), LogCategory.Power);
+        }
+        if (changed != null)
+            CoolingOriginalChanged?.Invoke(changed); // hors verrou : le service enregistre la configuration sous le sien
     }
 
     public void Start()

@@ -89,6 +89,21 @@ public sealed class TrayContext : ApplicationContext
         gameItem.Click += (_, _) => form.ToggleGameMode();
         gameItem.Enabled = !Policies.StandardUser;
         menu.Items.Add(gameItem);
+        // Un choix exclusif : la coche suit le plan Windows actif (voir Opening)
+        var coolingItem = new ToolStripMenuItem(Tr("Refroidissement", "Cooling")) { Enabled = !Policies.StandardUser, ToolTipText = Tr("Plan dédié, silencieux à performance. Le plan de l'utilisateur reste intact", "Dedicated plan, from quiet to performance. The user's plan stays intact") };
+        foreach (var (profile, label) in new[]
+        {
+            (CoolingProfile.None, Tr("Aucun", "None")),
+            (CoolingProfile.Quiet, Tr("Silencieux", "Quiet")),
+            (CoolingProfile.Balanced, Tr("Équilibré", "Balanced")),
+            (CoolingProfile.Performance, Tr("Performance", "Performance")),
+        })
+        {
+            var item = new ToolStripMenuItem(label) { Tag = profile };
+            item.Click += (_, _) => engine.SetCooling(profile);
+            coolingItem.DropDownItems.Add(item);
+        }
+        menu.Items.Add(coolingItem);
         profileItem.DropDownItems.Add("-"); // rempli à l'ouverture ; un élément pour afficher la flèche
         menu.Items.Add(profileItem);
         overlayItem.ToolTipText = Tr("Petite fenêtre toujours visible avec le processeur et la mémoire", "Small always-visible window with CPU and memory");
@@ -98,6 +113,9 @@ public sealed class TrayContext : ApplicationContext
         {
             proBalanceItem.Checked = settings.ProBalance.Enabled;
             gameItem.Checked = gameActive;
+            var cooling = CoolingPlans.ProfileOf(new PowerCfg().GetActive());
+            foreach (ToolStripMenuItem item in coolingItem.DropDownItems)
+                item.Checked = (CoolingProfile)item.Tag! == cooling;
             overlayItem.Checked = settings.Overlay.Enabled;
             FillProfiles();
         };

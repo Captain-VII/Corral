@@ -24,6 +24,7 @@ public static class MessageType
     public const string Priority = "priority";
     public const string Session = "session";
     public const string Update = "update";
+    public const string Cooling = "cooling";
 
     // Service → interface
     public const string Welcome = "welcome";
@@ -57,6 +58,8 @@ public sealed class PipeMessage
     public int Pid { get; set; }
     public ProcessPriorityClass Priority { get; set; } = ProcessPriorityClass.Normal;
     public SessionState? Session { get; set; }
+    /// <summary>Dans « cooling » : profil demandé (validé avec Enum.IsDefined côté service).</summary>
+    public CoolingProfile Cooling { get; set; }
     /// <summary>Dans « welcome » : le service installe une mise à jour et va s'arrêter.</summary>
     public bool Updating { get; set; }
     /// <summary>Dans « welcome » : client sous un compte standard, ses modifications seront refusées.</summary>

@@ -22,6 +22,8 @@ public interface IEngine
     void UpdateSettings(Settings settings);
     void SetPaused(bool value);
     void SetGameMode(bool enabled);
+    /// <summary>Applique un profil de refroidissement (« Aucun » rend le plan de l'utilisateur).</summary>
+    void SetCooling(CoolingProfile profile);
     /// <summary>Change la priorité une fois ; renvoie un message d'erreur ou null.</summary>
     string? SetPriorityOnce(int pid, string name, ProcessPriorityClass priority);
     void CleanMemoryNow();

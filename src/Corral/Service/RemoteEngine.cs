@@ -312,6 +312,8 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
         Send(new PipeMessage { Type = MessageType.Game, Flag = enabled });
     }
 
+    public void SetCooling(CoolingProfile profile) => Send(new PipeMessage { Type = MessageType.Cooling, Cooling = profile });
+
     public string? SetPriorityOnce(int pid, string name, ProcessPriorityClass priority) =>
         Request(new PipeMessage { Type = MessageType.Priority, Pid = pid, Text = name, Priority = priority }, TimeSpan.FromSeconds(5))
             .GetAwaiter().GetResult();

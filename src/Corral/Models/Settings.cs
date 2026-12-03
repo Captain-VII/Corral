@@ -252,6 +252,8 @@ public sealed class Settings
     public bool StartMenuShortcut { get; set; } = true;
     public WindowSettings Window { get; set; } = new();
     public GameModeSettings GameMode { get; set; } = new();
+    /// <summary>Plan d'alimentation de l'utilisateur, rendu par le profil de refroidissement « Aucun ». Null = jamais choisi.</summary>
+    public Guid? CoolingOriginal { get; set; }
     public HotkeySettings Hotkeys { get; set; } = new();
     public ForegroundBoostSettings ForegroundBoost { get; set; } = new();
     public IdleSaverSettings IdleSaver { get; set; } = new();

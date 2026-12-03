@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Non publié
+
+- **Refroidissement : profils Silencieux, Équilibré et Performance.** Menu de la zone de notification, à côté du Mode Jeu. Chaque profil est un plan d'alimentation Corral dédié ; le plan de l'utilisateur n'est jamais modifié, et « Aucun » le rétablit.
+
 ## 3.6.1
 
 - **Graphique : la grande courbe ne clignote plus.** Une image fantôme apparaissait chaque seconde : la courbe repassait brièvement par sa taille minimale avant de reprendre toute la hauteur.

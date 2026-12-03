@@ -11,6 +11,12 @@ public interface IPowerPlanApi
 {
     Guid? GetActive();
     bool SetActive(Guid plan);
+    // Les méthodes suivantes ont une valeur par défaut : seuls les profils de refroidissement les utilisent.
+    IReadOnlyList<PowerPlanInfo> Plans() => Array.Empty<PowerPlanInfo>();
+    /// <summary>Copie le plan <paramref name="source"/> sous le GUID <paramref name="plan"/>, puis le renomme.</summary>
+    bool Duplicate(Guid source, Guid plan, string name) => false;
+    /// <summary>Pose une valeur de réglage, sur secteur et sur batterie.</summary>
+    bool SetValue(Guid plan, Guid subgroup, Guid setting, int value) => false;
 }
 
 /// <summary>Accès aux plans d'alimentation via powercfg.exe.</summary>
@@ -38,6 +44,16 @@ public sealed class PowerCfg : IPowerPlanApi
     }
 
     public bool SetActive(Guid plan) => Run($"/setactive {plan}") != null;
+
+    // Arguments typés (Guid, int) : rien de libre ne sort de CoolingPlans
+    public IReadOnlyList<PowerPlanInfo> Plans() => List();
+
+    public bool Duplicate(Guid source, Guid plan, string name) =>
+        Run($"/duplicatescheme {source} {plan}") != null && Run($"/changename {plan} \"{name}\"") != null;
+
+    public bool SetValue(Guid plan, Guid subgroup, Guid setting, int value) =>
+        Run($"/setacvalueindex {plan} {subgroup} {setting} {value}") != null
+        && Run($"/setdcvalueindex {plan} {subgroup} {setting} {value}") != null;
 
     public static IReadOnlyList<PowerPlanInfo> ParseList(string text)
     {
@@ -148,6 +164,21 @@ public sealed class PowerPlanManager
     /// <see cref="Settle"/> restaure ensuite si plus personne n'en demande. Évite un aller-retour de plan, qui fait saccader les jeux.
     /// </summary>
     public void Release() => requests.Clear();
+
+    /// <summary>Plan à restaurer une fois les demandes finies ; null si aucune n'est en cours.</summary>
+    public Guid? Original => original;
+
+    /// <summary>
+    /// Change le plan à restaurer sans toucher au plan actif : une demande en cours (Mode Jeu) reste prioritaire.
+    /// Le fichier d'état est réécrit, pour qu'un plantage restaure aussi le nouveau plan.
+    /// </summary>
+    public void SetOriginal(Guid plan)
+    {
+        if (original == null)
+            return;
+        original = plan;
+        WriteState(plan);
+    }
 
     /// <summary>Restaure le plan d'origine si plus aucune demande ne tient après <see cref="Release"/>.</summary>
     public void Settle()
