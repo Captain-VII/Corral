@@ -102,10 +102,10 @@ public class ScreenshotTests
                     Capture(form, Path.Combine(outDir, $"shot-{mode}-{page}.png"));
                     if (page == "Options")
                     {
-                        form.ShowOptionSection("Raccourcis clavier globaux");
+                        form.ShowOptionSection("Raccourcis");
                         Pump(300);
                         Capture(form, Path.Combine(outDir, $"shot-{mode}-{page}-raccourcis.png"));
-                        form.ShowOptionSection("Affichage");
+                        form.ShowOptionSection("Apparence");
                     }
                 }
 
