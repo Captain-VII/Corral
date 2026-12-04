@@ -48,6 +48,44 @@ public class ProcessPageCaptureTests
         thread.Join();
     }
 
+    /// <summary>Fenêtre entière en 1280 × 800 (mission M1) : une capture par section et par onglet, dans l'ordre de la barre latérale.</summary>
+    [Fact]
+    public void WindowSections()
+    {
+        var outDir = Environment.GetEnvironmentVariable("CORRAL_CAPTURE_DIR");
+        if (string.IsNullOrEmpty(outDir))
+            return;
+        Directory.CreateDirectory(outDir);
+        var configDir = Path.Combine(Path.GetTempPath(), "CorralCapture_" + Guid.NewGuid().ToString("N"));
+        Lang.Set("fr");
+        var thread = new Thread(() =>
+        {
+            Theme.Set(ThemeMode.Light);
+            var settings = new Settings { Theme = ThemeMode.Light, WelcomeDismissed = true };
+            settings.ProBalance.Enabled = false;
+            using var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(configDir, "config.json")), settings) { TopMost = true, StartPosition = FormStartPosition.Manual, Location = Origin + new Size(40, 40) };
+            form.WindowState = FormWindowState.Normal; // la fenêtre se restaure maximisée : taille fixe pour la capture
+            form.Size = new Size(1280, 800);
+            form.Show();
+            engine.Start();
+            Pump(2500);
+            string[] pages = { "Processus", "Démarrage", "Graphique", "Refroidissement", "Règles", "ProBalance", "Optimisations", "Mode Jeu", "Journal", "Options" };
+            string[] names = { "processus", "demarrage", "graphique", "refroidissement", "regles", "probalance", "optimisations", "mode-jeu", "journal", "options" };
+            for (int i = 0; i < pages.Length; i++)
+            {
+                form.ShowPage(pages[i]); // l'ouverture des pages est vérifiée par UiSmokeTests
+                Pump(800);
+                DrawTo(form, Path.Combine(outDir, $"{i:00}-{names[i]}.png"));
+            }
+            engine.Stop();
+            form.CloseForReal();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+    }
+
     /// <summary>Fenêtres sur l'écran secondaire s'il y en a un : l'écran principal reste libre.</summary>
     static readonly Point Origin = Screen.AllScreens.FirstOrDefault(s => !s.Primary)?.WorkingArea.Location ?? Point.Empty;
 

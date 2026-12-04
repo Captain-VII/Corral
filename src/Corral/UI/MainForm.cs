@@ -13,6 +13,12 @@ public sealed partial class MainForm : Form
     readonly Panel pageHost = new() { Dock = DockStyle.Fill };
     readonly List<(string Title, Control Page)> pages = new();
     readonly ToolTip tips = Theme.CreateToolTip();
+    // Sections de la barre latérale (ordre de la maquette) : chacune ouvre ses pages, en onglets si elle en a plusieurs
+    readonly List<string[]> sections = new();
+    readonly Dictionary<string, string> glyphs = new();
+    readonly FlowLayoutPanel tabRow = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(28, 8, 28, 0), BackColor = Color.Transparent, Visible = false };
+    readonly FlowLayoutPanel commands = new() { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(28, 12, 28, 0), BackColor = Color.Transparent };
+    string currentPage = "";
 
     IReadOnlyList<PowerPlanInfo>? plans;
 
@@ -67,12 +73,26 @@ public sealed partial class MainForm : Form
         AddPage("", "Démarrage", BuildStartupPage());
         AddPage("", "Options", BuildOptionsPage());
         AddPage("", "Journal", BuildLogPage());
-        nav.SelectedChanged += SelectPage;
+        AddPage("", "Refroidissement", BuildCoolingPage());
+        // Les sept sections de la maquette ; les pages gardent leur titre français comme identifiant (verrous, dernière page)
+        AddSection("Processus", "Processus", "Démarrage");
+        AddSection("Performances", "Graphique");
+        AddSection("Refroidissement", "Refroidissement");
+        AddSection("Règles", "Règles", "ProBalance", "Optimisations");
+        AddSection("Mode Jeu", "Mode Jeu");
+        AddSection("Journal", "Journal");
+        AddSection("Réglages", "Options");
+        nav.SelectedChanged += SelectSection;
         nav.PauseRequested += paused => PauseRequested?.Invoke(paused);
         nav.GameRequested += OnGameButton;
         tips.SetToolTip(nav.GameButton, Tr("Plan Performances, ProBalance réactif et programmes de fond calmés le temps de jouer", "Performance plan, responsive ProBalance and background programs calmed while you play"));
+        // Pause à gauche, Mode Jeu à droite (maquette) : la barre d'en-tête est la même sur toutes les pages
+        commands.Controls.Add(nav.GameButton);
+        commands.Controls.Add(nav.PauseButton);
 
         Controls.Add(pageHost);
+        Controls.Add(tabRow);
+        Controls.Add(commands);
         Controls.Add(nav);
 
         VisibleChanged += (_, _) =>
@@ -103,12 +123,18 @@ public sealed partial class MainForm : Form
     public CpuHistory NetworkSentHistory => netSent;
     public TopTracker TopUsage => topTracker;
 
+    /// <summary>Ouvre une page par son identifiant (titre français) : sa section est sélectionnée et la page s'affiche.</summary>
     public void ShowPage(string title)
     {
-        int i = pages.FindIndex(x => x.Title == title);
-        if (i >= 0)
-            nav.Selected = i;
+        int s = sections.FindIndex(ids => ids.Contains(title));
+        if (s < 0)
+            return;
+        currentPage = title; // la section ouvre cette page plutôt que sa première
+        nav.Selected = s;
     }
+
+    /// <summary>Identifiant de la page affichée (pour les tests).</summary>
+    public string CurrentPage => currentPage;
 
     void AddPage(string glyph, string title, Control page)
     {
@@ -133,23 +159,45 @@ public sealed partial class MainForm : Form
         }
         pageHost.Controls.Add(page);
         pages.Add((title, page));
-        nav.Add(glyph, PageLabel(title));
+        glyphs[title] = glyph;
+        var tab = new ModernButton(PageLabel(title)) { Tag = title };
+        tab.Click += (_, _) => OpenPage(title);
+        tabRow.Controls.Add(tab);
     }
 
-    void SelectPage(int index)
+    /// <summary>Section de la barre latérale : son icône est celle de sa première page.</summary>
+    void AddSection(string title, params string[] ids)
     {
-        for (int i = 0; i < pages.Count; i++)
-            pages[i].Page.Visible = i == index;
-        settings.Window.LastPage = pages[index].Title;
-        if (pages[index].Title == "Journal")
+        sections.Add(ids);
+        nav.Add(glyphs[ids[0]], PageLabel(title));
+    }
+
+    /// <summary>Clic sur une section : on garde la page courante si elle en fait partie, sinon la première.</summary>
+    void SelectSection(int s) => OpenPage(sections[s].Contains(currentPage) ? currentPage : sections[s][0]);
+
+    void OpenPage(string title)
+    {
+        currentPage = title;
+        var ids = sections.First(s => s.Contains(title));
+        foreach (var (t, page) in pages)
+            page.Visible = t == title;
+        // Onglets de la section (seulement s'il y en a plusieurs)
+        tabRow.Visible = ids.Length > 1;
+        foreach (ModernButton tab in tabRow.Controls)
+        {
+            tab.Visible = ids.Contains((string)tab.Tag!);
+            tab.Toggled = (string)tab.Tag! == title;
+        }
+        settings.Window.LastPage = title;
+        if (title == "Journal")
             RefreshLog(force: true);
-        else if (pages[index].Title == "Démarrage")
+        else if (title == "Démarrage")
             RefreshStartup();
-        else if (pages[index].Title == "ProBalance")
+        else if (title == "ProBalance")
             RefreshStats(); // frise des 24 h : l'heure a pu changer
-        else if (pages[index].Title == "Processus" && lastSnapshot != null)
+        else if (title == "Processus" && lastSnapshot != null)
             ApplySnapshot(lastSnapshot);
-        if (pages[index].Page.Contains(chart) && lastSnapshot != null)
+        if (pages.First(p => p.Title == title).Page.Contains(chart) && lastSnapshot != null)
             RefreshCharts(lastSnapshot);
     }
 
@@ -179,8 +227,14 @@ public sealed partial class MainForm : Form
         "Optimisations" => "Optimizations",
         "Démarrage" => "Startup",
         "Journal" => "Log",
+        "Performances" => "Performance",
+        "Refroidissement" => "Cooling",
+        "Réglages" => "Settings",
         _ => id,
     };
+
+    /// <summary>Page Refroidissement : espace réservé, rempli par la mission M3 (profils, courbes).</summary>
+    Control BuildCoolingPage() => MakePage(Tr("Refroidissement", "Cooling"), Tr("Profils de refroidissement : page en préparation.", "Cooling profiles: page in preparation."), new Panel());
 
     bool IsPageVisible(string title) => pages.FirstOrDefault(p => p.Title == title).Page?.Visible == true;
 
@@ -320,9 +374,9 @@ public sealed partial class MainForm : Form
         }
         // Appli de surveillance : toujours en plein écran à l'ouverture (la taille enregistrée sert quand on la restaure)
         WindowState = FormWindowState.Maximized;
-        int page = pages.FindIndex(p => p.Title == w.LastPage);
-        // Première ouverture : Processus, qui porte le message de bienvenue ; sinon Graphique, la page d'accueil
-        nav.Selected = page >= 0 ? page : pages.FindIndex(p => p.Title == (settings.WelcomeDismissed ? "Graphique" : "Processus"));
+        // Dernière page ouverte ; sinon, première ouverture : Processus, qui porte le message de bienvenue, ou Graphique, la page d'accueil
+        string start = w.LastPage is { } last && pages.Any(p => p.Title == last) ? last : settings.WelcomeDismissed ? "Graphique" : "Processus";
+        ShowPage(start);
     }
 
     void SaveWindow()
@@ -364,7 +418,7 @@ public sealed partial class MainForm : Form
         if ((keyData & Keys.Control) == Keys.Control)
         {
             int n = (int)(keyData & Keys.KeyCode) - (int)Keys.D1;
-            if (n >= 0 && n < pages.Count)
+            if (n >= 0 && n < sections.Count)
             {
                 nav.Selected = n;
                 return true;

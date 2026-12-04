@@ -383,7 +383,7 @@ public sealed class HourBars : Control
     }
 }
 
-/// <summary>Navigation latérale : logo, pages avec icône, état et bouton Pause en bas.</summary>
+/// <summary>Navigation latérale : logo, sections avec icône, et état en bas. Pause et Mode Jeu sont dans la barre d'en-tête (<see cref="PauseButton"/>, <see cref="GameButton"/>).</summary>
 public sealed class NavBar : Control
 {
     const int ItemHeight = 38, ItemTop = 76, Side = 10;
@@ -406,9 +406,7 @@ public sealed class NavBar : Control
         Dock = DockStyle.Left;
         TabStop = true;
         pause.Click += (_, _) => PauseRequested?.Invoke(!paused);
-        Controls.Add(pause);
         game.Click += (_, _) => GameRequested?.Invoke();
-        Controls.Add(game);
     }
 
     protected override void Dispose(bool disposing)
@@ -424,6 +422,7 @@ public sealed class NavBar : Control
     /// <summary>Clic sur « Mode Jeu » : la fenêtre décide quoi faire (activer, désactiver, expliquer).</summary>
     public event Action? GameRequested;
 
+    public Control PauseButton => pause;
     public Control GameButton => game;
 
     public void Add(string glyph, string text)
@@ -468,16 +467,9 @@ public sealed class NavBar : Control
             game.Text = gameActive ? Tr("Mode Jeu actif", "Game Mode on") : Tr("Mode Jeu", "Game Mode");
         }
         gameText = gameActive ? (gameTrigger != null ? Tr($"Mode Jeu : {gameTrigger}", $"Game Mode: {gameTrigger}") : Tr("Mode Jeu activé", "Game Mode on")) : null;
-        Invalidate(new Rectangle(0, Height - 200, Width, 110));
+        Invalidate(new Rectangle(0, Height - 130, Width, 100));
         pause.Invalidate();
         game.Invalidate();
-    }
-
-    protected override void OnLayout(LayoutEventArgs e)
-    {
-        base.OnLayout(e);
-        pause.Bounds = new Rectangle(Side + 6, Height - 52, Width - 2 * Side - 12, 34);
-        game.Bounds = new Rectangle(Side + 6, Height - 94, Width - 2 * Side - 12, 34);
     }
 
     Rectangle ItemBounds(int i) => new(Side, ItemTop + i * (ItemHeight + 2), Width - 2 * Side, ItemHeight);
@@ -519,7 +511,7 @@ public sealed class NavBar : Control
 
     protected override AccessibleObject CreateAccessibilityInstance() => new NavAccessible(this);
 
-    /// <summary>Pour les lecteurs d'écran : une liste d'onglets (les pages), suivie des boutons Pause et Mode Jeu.</summary>
+    /// <summary>Pour les lecteurs d'écran : une liste d'onglets (les sections).</summary>
     sealed class NavAccessible : ControlAccessibleObject
     {
         readonly NavBar nav;
@@ -527,14 +519,11 @@ public sealed class NavBar : Control
         public NavAccessible(NavBar nav) : base(nav) => this.nav = nav;
 
         public override AccessibleRole Role => AccessibleRole.PageTabList;
-        public override string? Name => Tr("Pages de Corral", "Corral pages");
-        public override int GetChildCount() => nav.items.Count + nav.Controls.Count;
+        public override string? Name => Tr("Sections de Corral", "Corral sections");
+        public override int GetChildCount() => nav.items.Count;
 
         public override AccessibleObject? GetChild(int index) =>
-            index < 0 ? null
-            : index < nav.items.Count ? new ItemAccessible(nav, this, index)
-            : index - nav.items.Count < nav.Controls.Count ? nav.Controls[index - nav.items.Count].AccessibilityObject
-            : null;
+            index >= 0 && index < nav.items.Count ? new ItemAccessible(nav, this, index) : null;
 
         public override AccessibleObject? GetFocused() => nav.Focused && nav.items.Count > 0 ? GetChild(nav.selected) : base.GetFocused();
         public override AccessibleObject? GetSelected() => nav.items.Count > 0 ? GetChild(nav.selected) : null;
@@ -611,7 +600,7 @@ public sealed class NavBar : Control
         }
 
         // État en bas : CPU, nombre de processus, pause
-        int y = Height - 178;
+        int y = Height - 124;
         using (var sep = new Pen(p.Border))
             g.DrawLine(sep, Side + 6, y, Width - Side - 6, y);
         TextRenderer.DrawText(g, Tr("Processeur", "CPU"), Ui.Base, new Point(Side + 6, y + 12), p.Muted);
