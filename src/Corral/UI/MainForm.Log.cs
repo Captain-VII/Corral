@@ -53,14 +53,18 @@ public sealed partial class MainForm
         open.Click += (_, _) => OpenConfigFolder();
         tips.SetToolTip(open, Tr("Le journal complet est enregistré dans corral.log", "The full log is saved in corral.log"));
 
+        // Ordre de la pile : le contrôle ajouté en dernier se pose en haut. Liste (remplit) en premier.
         var body = new Panel();
         body.Controls.Add(new Card(logList, fill: true) { Dock = DockStyle.Fill });
         var hours = new Panel { Dock = DockStyle.Top, Height = 70 + 36 + 14 + 32, Padding = new Padding(0, 0, 0, 14) };
         hours.Controls.Add(new Card(logHours, Tr("Événements par heure", "Events per hour")) { Dock = DockStyle.Fill });
         body.Controls.Add(hours);
-        var actions = logFilters.Select(f => (Control)f.Button).Prepend(logSearch).Append(open).ToArray();
+        // Filtres et recherche au-dessus de la liste (et non dans l'en-tête, où ils débordaient à 1280 px)
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 10) };
+        bar.Controls.AddRange(logFilters.Select(f => (Control)f.Button).Append(logSearch).ToArray());
+        body.Controls.Add(bar);
         return MakePage(Tr("Journal", "Log"), Tr("Ce que Corral a fait : règles appliquées, interventions de ProBalance, erreurs. Les plus récents en haut.", "What Corral did: rules applied, ProBalance actions, errors. Most recent first."),
-            body, actions);
+            body, open);
     }
 
     /// <summary>Rang de l'heure d'un événement dans la frise (0 = il y a 23 h, 23 = l'heure en cours), ou -1 s'il est plus ancien.</summary>
