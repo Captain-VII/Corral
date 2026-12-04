@@ -83,10 +83,14 @@ public sealed partial class MainForm
         body.Controls.Add(new Card(host, fill: true) { Dock = DockStyle.Fill });
         body.Controls.Add(BuildRulePanel());
         body.Controls.Add(rulesBanner);
+        // Sélecteur de profil en tête de page ; ajouté en dernier, il se pose en haut (l'ordre de dock est inverse)
+        var profileRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 12) };
+        profileRow.Controls.Add(profileButton);
+        body.Controls.Add(profileRow);
 
         return MakePage(Tr("Règles", "Rules"), Tr("La première règle active qui correspond s'applique, y compris aux processus déjà lancés. Cliquez sur l'état pour activer ou désactiver une règle.",
                 "The first matching active rule applies, including to processes already running. Click the status to enable or disable a rule."),
-            body, profileButton, moveUp, moveDown, deleteRule, more, add);
+            body, moveUp, moveDown, deleteRule, more, add);
     }
 
     // ---------- Panneau de droite : la règle sélectionnée en un coup d'œil ----------
@@ -146,7 +150,8 @@ public sealed partial class MainForm
             (Tr("Plan d'alimentation", "Power plan"), r.PowerPlan is { } g ? PlanName(g) : "—", null),
             (Tr("Autres réglages", "Other settings"), RuleOptions(r), null),
         });
-        ruleMatches.SetItems(matched.Take(8).Select(x => ($"{x.Name} ({x.Pid})", x.Cpu, $"{x.Cpu:0.0} %")).ToList());
+        // Panneau réduit : cinq processus au plus (le nombre exact reste dans la colonne « En cours »)
+        ruleMatches.SetItems(matched.Take(5).Select(x => ($"{x.Name} ({x.Pid})", x.Cpu, $"{x.Cpu:0.0} %")).ToList());
         ruleCard.Parent?.PerformLayout();
     }
 
