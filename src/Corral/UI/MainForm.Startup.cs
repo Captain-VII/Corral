@@ -17,8 +17,8 @@ public sealed partial class MainForm
     {
         startupList.Columns.Add(Tr("Programme", "Program"), 200);
         startupList.Columns.Add(Tr("État", "Status"), 126);
-        startupList.Columns.Add("Impact", 90);
-        startupList.Columns.Add(Tr("Mémoire", "Memory"), 90, HorizontalAlignment.Right);
+        startupList.Columns.Add("Impact", 110); // « Non lancé » tient sans coupure
+        startupList.Columns.Add(Tr("Mémoire", "Memory"), 104, HorizontalAlignment.Right);
         startupList.Columns.Add(Tr("Éditeur", "Publisher"), 160);
         startupList.Columns.Add("Source", 190);
         startupList.Columns.Add(Tr("Commande", "Command"), 300);
@@ -63,10 +63,10 @@ public sealed partial class MainForm
         var top = new Panel { Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 14) };
         top.Controls.Add(summary);
         body.Controls.Add(top);
-        body.Resize += (_, _) => top.Height = summary.GetPreferredSize(new Size(body.ClientSize.Width, 0)).Height + 14;
+body.Resize += (_, _) => top.Height = summary.GetPreferredSize(new Size(body.ClientSize.Width, 0)).Height + 14;
         body.Controls.Add(startupBanner);
-        return MakePage(Tr("Démarrage", "Startup"), Tr("Programmes lancés à l'ouverture de votre session. Désactiver un programme l'empêche seulement de démarrer avec Windows : rien n'est supprimé. L'impact est estimé d'après la mémoire utilisée en ce moment (élevé au-delà de 300 Mo).",
-            "Programs launched when you sign in. Disabling a program only stops it from starting with Windows: nothing is deleted. Impact is estimated from the memory used right now (high above 300 MB)."),
+        return MakePage(Tr("Démarrage", "Startup"), Tr("Lancés à l'ouverture de session. Désactiver n'empêche que le démarrage : rien n'est supprimé. Impact selon la mémoire (élevé au-delà de 300 Mo).",
+            "Launched when you sign in. Disabling only stops a program starting with Windows: nothing is deleted. Impact by memory (high above 300 MB)."),
             body, refresh, startupOpen, startupToggle);
     }
 

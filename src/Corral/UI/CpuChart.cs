@@ -361,7 +361,7 @@ public sealed class MiniChart : Control
         var plot = new Rectangle(10, 34, Width - 20, Height - 56);
         double peak = data.Count > 0 ? data.Max(d => d.Value) : 0;
         double top = Max ?? Math.Max(peak * 1.15, 1);
-        var footer = data.Count > 0 ? Tr($"Pic {Format(peak)}", $"Peak {Format(peak)}") : Tr("Collecte des mesures…", "Collecting data…");
+        var footer = data.Count > 0 ? Tr($"Pic {Format(peak)}", $"Peak {Format(peak)}") : Tr("En attente…", "Waiting…");
         TextRenderer.DrawText(g, footer, Font, new Point(10, plot.Bottom + 4), p.Muted);
         // Détail omis s'il chevaucherait le pic (fenêtre étroite)
         if (Caption != null && 10 + TextRenderer.MeasureText(g, footer, Font).Width + 16 + TextRenderer.MeasureText(g, Caption, Font).Width <= Width - 10)

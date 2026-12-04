@@ -37,7 +37,14 @@ static class Ui
             (int)(a.G * amountOfA + b.G * (1 - amountOfA)),
             (int)(a.B * amountOfA + b.B * (1 - amountOfA)));
 
-    public static Color ParentBack(Control c) => c.Parent?.BackColor ?? Theme.Current.Back;
+    /// <summary>Fond derrière un contrôle : celui du premier ancêtre opaque. Un parent transparent (barre d'onglets, barre d'en-tête) effacerait en noir transparent, d'où les cadres noirs.</summary>
+    public static Color ParentBack(Control c)
+    {
+        for (var p = c.Parent; p != null; p = p.Parent)
+            if (p.BackColor.A == 255)
+                return p.BackColor;
+        return Theme.Current.Back;
+    }
 }
 
 /// <summary>Bouton arrondi : principal (couleur d'accent) ou secondaire. <see cref="Toggled"/> pour les choix segmentés.</summary>
@@ -482,7 +489,12 @@ public sealed class NavBar : Control
         game.Invalidate();
     }
 
-    Rectangle ItemBounds(int i) => new(Side, ItemTop + i * (ItemHeight + 2), Width - 2 * Side, ItemHeight);
+    /// <summary>Entrée épinglée juste au-dessus de l'état du bas (Réglages), -1 si aucune.</summary>
+    int pinned = -1;
+
+    public void PinBottom(int index) => pinned = index;
+
+    Rectangle ItemBounds(int i) => new(Side, i == pinned ? Height - 124 - 12 - ItemHeight : ItemTop + i * (ItemHeight + 2), Width - 2 * Side, ItemHeight);
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
