@@ -216,7 +216,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>Enregistre la position de la mini-fenêtre.</summary>
-    public void SaveOverlayPosition() => SaveSettings();
+    public void SaveOverlayPosition() => SaveSettings(userEdit: false);
 
     HotkeyBox HotkeyField(Func<HotkeySettings, int?> get, Action<HotkeySettings, int?> set)
     {

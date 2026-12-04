@@ -223,12 +223,23 @@ public sealed class ServiceHost : IDisposable
         return true;
     }
 
+    /// <summary>Texte pour l'utilisateur quand le fichier des règles était illisible (le service n'a pas de fenêtre pour le dire).</summary>
+    string UnreadableText(bool replaced)
+    {
+        var state = replaced ? Tr("L'ancien fichier de règles était illisible.", "The old rules file was unreadable.")
+            : store.FromBackup ? Tr("Le fichier des règles est illisible : vos règles ont été reprises de la dernière sauvegarde.", "The rules file is unreadable: your rules were restored from the last backup.")
+            : Tr("Le fichier des règles est illisible : réglages par défaut utilisés, le fichier n'est pas touché tant que vous ne modifiez rien.", "The rules file is unreadable: default settings are used and the file is left alone until you change something.");
+        return store.CopyPath == null ? state : state + Tr(" Copie gardée ici : ", " Copy kept here: ") + store.CopyPath;
+    }
+
     void OnConnected(PipeClient client)
     {
         if (Updating && client.SessionId > 0)
             AddToRelaunch(client.SessionId); // interface ouverte pendant la mise à jour : le nouveau service la relancera
         lock (sync)
             client.Send(new PipeMessage { Type = MessageType.Welcome, Updating = Updating, StandardUser = Restricted(client), Settings = settings, Flag = fresh, Text = Updater.CurrentVersion.ToString(3), Log = Log.Recent().TakeLast(200).ToArray() });
+        if (store.Unreadable)
+            client.Send(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = UnreadableText(replaced: false) });
     }
 
     /// <summary>Un client peut envoyer n'importe quoi : inactivité bornée à un an (TimeSpan.FromSeconds(1e300) lève une exception dans le moteur), PID positif.</summary>
@@ -252,7 +263,7 @@ public sealed class ServiceHost : IDisposable
                 {
                     var error = policies.LockSettings ? Locked
                         : Refuse(client, m.Type) ? AdminOnly
-                        : Save(m.Settings, apply: m.Type == MessageType.Apply);
+                        : Save(m.Settings, apply: m.Type == MessageType.Apply, userEdit: m.Type == MessageType.Apply || m.Flag);
                     if (m.Id != 0) // ligne de commande : elle attend la réponse
                         client.Send(new PipeMessage { Type = MessageType.Result, Id = m.Id, Text = error });
                     if (error == null) // les autres interfaces affichent les nouvelles règles
@@ -309,7 +320,7 @@ public sealed class ServiceHost : IDisposable
     internal Settings Current { get { lock (sync) return settings; } }
 
     /// <summary>Enregistre (et applique) la configuration reçue ; renvoie un message d'erreur ou null.</summary>
-    internal string? Save(Settings incoming, bool apply)
+    internal string? Save(Settings incoming, bool apply, bool userEdit = false)
     {
         incoming.Normalize();
         Policies.Apply(incoming, policies);
@@ -325,7 +336,15 @@ public sealed class ServiceHost : IDisposable
                 catch (Exception ex) { Log.Error("Configuration du service", ex); }
                 fresh = false;
             }
-            try { store.Save(incoming); }
+            try
+            {
+                if (userEdit)
+                    store.ConfirmUserEdit(); // seul un vrai changement de réglages permet de remplacer le fichier illisible (pas la position d'une fenêtre)
+                var replaced = store.Unreadable;
+                store.Save(incoming);
+                if (replaced && !store.Unreadable)
+                    server.Broadcast(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = UnreadableText(replaced: true) });
+            }
             catch (Exception ex)
             {
                 Log.Error("Enregistrement de la configuration", ex);

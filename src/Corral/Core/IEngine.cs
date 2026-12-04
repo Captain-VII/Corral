@@ -35,4 +35,6 @@ public interface ISettingsStore
     /// <summary>Dossier des fichiers propres à l'utilisateur (statistiques, journal de l'interface).</summary>
     string ConfigDirectory { get; }
     void Save(Settings settings);
+    /// <summary>Appelé quand l'utilisateur modifie ses réglages (lève la protection d'un fichier illisible).</summary>
+    void ConfirmUserEdit() { }
 }
