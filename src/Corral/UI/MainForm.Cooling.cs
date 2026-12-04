@@ -1,0 +1,134 @@
+using Corral.Core;
+
+namespace Corral.UI;
+
+// Page « Refroidissement » : trois plans Corral et « Aucun », courbes des ventilateurs (lecture seule pour l'instant).
+public sealed partial class MainForm
+{
+    readonly Dictionary<CoolingProfile, ModernButton> coolingButtons = new();
+    readonly Dictionary<CoolingProfile, Label> coolingTitles = new();
+    readonly ModernButton coolingNone = new(Tr("Aucun", "None"));
+    readonly Label coolingActive = new() { AutoSize = true, Font = Ui.Strong, Margin = new Padding(0, 6, 0, 0) };
+    readonly Label coolingGpuTemp = new() { AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+    readonly Label coolingGpuFan = new() { AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
+    // Lecture de la carte toutes les 2 s, page ouverte seulement (NVML est interrogé hors du thread d'interface)
+    readonly System.Windows.Forms.Timer gpuTimer = new() { Interval = 2000 };
+    // Le plan est lu après un choix : le service l'applique de son côté, pas toujours avant la lecture
+    readonly System.Windows.Forms.Timer coolingRefresh = new() { Interval = 1500 };
+    bool gpuBusy;
+
+    Control BuildCoolingPage()
+    {
+        var tiles = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0) };
+        for (int i = 0; i < 3; i++)
+            tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+        foreach (var (profile, text) in new[]
+        {
+            (CoolingProfile.Quiet, Tr("Refroidissement privilégié, au calme.\nBoost du processeur désactivé.\nPour bureautique, navigation, vidéo.", "Cooling first, quiet.\nProcessor boost off.\nFor office work, browsing, video.")),
+            (CoolingProfile.Balanced, Tr("Le compromis par défaut.\nBoost limité, ventilation normale.\nPour la plupart des usages.", "The default trade-off.\nLimited boost, normal fans.\nFor most uses.")),
+            (CoolingProfile.Performance, Tr("Boost autorisé, ventilation active.\nLe processeur garde sa vitesse.\nPour le jeu, le rendu, la compilation.", "Boost allowed, active fans.\nThe processor keeps its speed.\nFor gaming, rendering, compiling.")),
+        })
+        {
+            var button = new ModernButton(Tr("Activer", "Enable"));
+            button.Click += (_, _) => ApplyCooling(profile);
+            coolingButtons[profile] = button;
+            var tile = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 16, 0) };
+            var title = new Label { Text = CoolingName(profile), Font = Ui.Section, AutoSize = true };
+            coolingTitles[profile] = title;
+            tile.Controls.Add(title);
+            tile.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(260, 0), Tag = Theme.HintTag, Margin = new Padding(0, 4, 0, 12) });
+            tile.Controls.Add(button);
+            tiles.Controls.Add(tile);
+        }
+        coolingNone.Click += (_, _) => ApplyCooling(CoolingProfile.None);
+        var none = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 8, 0, 0) };
+        none.Controls.Add(coolingNone);
+        none.Controls.Add(new Label { Text = Tr("Aucun : retour au plan d'origine de Windows, sans changement.", "None: back to your original Windows plan, unchanged."), AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(8, 8, 0, 0) });
+        var plans = new Card(Rows(tiles, none), Tr("Plan de refroidissement", "Cooling plan"));
+
+        var presets = string.Join(", ", Enum.GetValues<FanPreset>().Select(FanPresetName));
+        var curves = new Card(Rows(
+            coolingGpuTemp,
+            coolingGpuFan,
+            new Label { Text = Tr("Préréglages prévus : ", "Planned presets: ") + presets, AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(0, 10, 0, 0) },
+            new Label { Text = Tr("Pilotage des ventilateurs : bientôt", "Fan control: coming soon"), AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(0, 6, 0, 0) }),
+            Tr("Courbes des ventilateurs", "Fan curves"));
+
+        gpuTimer.Tick += (_, _) => { if (Visible && currentPage == "Refroidissement") RefreshGpu(); };
+        coolingRefresh.Tick += (_, _) => { coolingRefresh.Stop(); RefreshCoolingPlan(); };
+
+        var stack = new CardStack();
+        stack.Wide.UnionWith(new Control[] { plans, curves });
+        stack.Controls.Add(plans);
+        stack.Controls.Add(curves);
+        return MakePage(Tr("Refroidissement", "Cooling"), Tr("Un plan Windows dédié par profil. Votre plan d'origine n'est jamais modifié.", "A dedicated Windows plan per profile. Your original plan is never changed."), stack, coolingActive);
+    }
+
+    /// <summary>Applique un profil (ou « Aucun ») par le moteur, puis relit le plan actif peu après.</summary>
+    void ApplyCooling(CoolingProfile profile)
+    {
+        engine.SetCooling(profile);
+        coolingRefresh.Stop();
+        coolingRefresh.Start();
+    }
+
+    /// <summary>Plan actif : le profil dont le plan est actif, ou « Aucun » s'il n'y a pas de plan Corral. Le bouton du plan actif est désactivé.</summary>
+    void RefreshCoolingPlan()
+    {
+        var active = CoolingPlans.ProfileOf(new PowerCfg().GetActive());
+        coolingActive.Text = Tr("Plan actif : ", "Active plan: ") + (active == CoolingProfile.None ? Tr("votre plan d'origine", "your original plan") : CoolingName(active));
+        foreach (var (profile, button) in coolingButtons)
+        {
+            // Le plan actif se lit au titre (« actif ») et au bouton désactivé, pas seulement à la couleur
+            coolingTitles[profile].Text = CoolingName(profile) + (profile == active ? " · " + Tr("actif", "active") : "");
+            button.Enabled = !Policies.StandardUser && profile != active;
+            button.Text = profile == active ? Tr("Profil actif", "Active profile") : Tr("Activer", "Enable");
+        }
+        coolingNone.Enabled = !Policies.StandardUser && active != CoolingProfile.None;
+    }
+
+    /// <summary>Lit la carte graphique hors du thread d'interface ; le résultat revient par BeginInvoke.</summary>
+    void RefreshGpu()
+    {
+        if (gpuBusy || !IsHandleCreated)
+            return;
+        gpuBusy = true;
+        // Pas d'await ici : sans contexte de synchronisation, la suite tournerait sur le pool de threads
+        Task.Run(GpuFans.Read).ContinueWith(t =>
+        {
+            try { BeginInvoke(new Action<GpuReading?>(ShowGpu), t.IsFaulted ? null : t.Result); }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { gpuBusy = false; } // fenêtre fermée pendant la lecture
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>Affiche la lecture ; null (« indisponible ») si la carte ou NVML manque.</summary>
+    void ShowGpu(GpuReading? reading)
+    {
+        gpuBusy = false;
+        if (reading is null)
+        {
+            coolingGpuTemp.Text = Tr("Température de la carte : indisponible", "Graphics card temperature: unavailable");
+            coolingGpuFan.Text = Tr("Ventilateurs de la carte : indisponible", "Graphics card fans: unavailable");
+            return;
+        }
+        coolingGpuTemp.Text = Tr("Température de la carte : ", "Graphics card temperature: ") + $"{reading.TempC} °C";
+        string fans = reading.FanPercents.Count == 0 ? Tr("non lus", "not read") : string.Join(" · ", reading.FanPercents.Select(f => $"{f} %"));
+        coolingGpuFan.Text = Tr("Ventilateurs de la carte : ", "Graphics card fans: ") + fans;
+    }
+
+    static string CoolingName(CoolingProfile profile) => profile switch
+    {
+        CoolingProfile.Quiet => Tr("Silencieux", "Quiet"),
+        CoolingProfile.Balanced => Tr("Équilibré", "Balanced"),
+        CoolingProfile.Performance => Tr("Performance", "Performance"),
+        _ => Tr("Aucun", "None"),
+    };
+
+    static string FanPresetName(FanPreset preset) => preset switch
+    {
+        FanPreset.Quiet => Tr("Silencieux", "Quiet"),
+        FanPreset.Balanced => Tr("Équilibré", "Balanced"),
+        FanPreset.Performance => Tr("Performance", "Performance"),
+        _ => Tr("Plein régime", "Full speed"),
+    };
+}

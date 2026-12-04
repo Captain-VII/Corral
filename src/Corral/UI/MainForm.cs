@@ -73,7 +73,7 @@ public sealed partial class MainForm : Form
         AddPage("", "Démarrage", BuildStartupPage());
         AddPage("", "Options", BuildOptionsPage());
         AddPage("", "Journal", BuildLogPage());
-        AddPage("", "Refroidissement", BuildCoolingPage());
+        AddPage("", "Refroidissement", BuildCoolingPage()); // thermomètre (Segoe Fluent Icons)
         // Les sept sections de la maquette ; les pages gardent leur titre français comme identifiant (verrous, dernière page)
         AddSection("Processus", "Processus", "Démarrage");
         AddSection("Performances", "Graphique");
@@ -197,6 +197,12 @@ public sealed partial class MainForm : Form
             RefreshStats(); // frise des 24 h : l'heure a pu changer
         else if (title == "Processus" && lastSnapshot != null)
             ApplySnapshot(lastSnapshot);
+        gpuTimer.Enabled = title == "Refroidissement"; // la carte n'est lue que page ouverte
+        if (gpuTimer.Enabled)
+        {
+            RefreshCoolingPlan();
+            RefreshGpu();
+        }
         if (pages.First(p => p.Title == title).Page.Contains(chart) && lastSnapshot != null)
             RefreshCharts(lastSnapshot);
     }
@@ -232,9 +238,6 @@ public sealed partial class MainForm : Form
         "Réglages" => "Settings",
         _ => id,
     };
-
-    /// <summary>Page Refroidissement : espace réservé, rempli par la mission M3 (profils, courbes).</summary>
-    Control BuildCoolingPage() => MakePage(Tr("Refroidissement", "Cooling"), Tr("Profils de refroidissement : page en préparation.", "Cooling profiles: page in preparation."), new Panel());
 
     bool IsPageVisible(string title) => pages.FirstOrDefault(p => p.Title == title).Page?.Visible == true;
 
@@ -321,6 +324,8 @@ public sealed partial class MainForm : Form
         {
             Theme.Changed -= OnThemeChanged; // événement statique : éviter une fuite
             tips.Dispose();
+            gpuTimer.Dispose();
+            coolingRefresh.Dispose();
             systemSampler.Dispose();
             foreach (var img in iconCache.Values)
                 img.Dispose();
