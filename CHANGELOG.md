@@ -1,5 +1,18 @@
 # Journal des modifications
 
+## 3.8.0
+
+- **Une interface refaite.** La barre latérale range Corral en sept sections, avec Réglages épinglé en bas. Mettre en pause et Mode Jeu sont dans l'en-tête de chaque page, et chaque page a un court sous-titre. Boutons plus grands (44 px), contrastes et marges revus, et les textes ne sont plus coupés en 1280 × 800.
+- **Refroidissement a sa page.** Les profils Silencieux, Équilibré et Performance se choisissent dans la fenêtre, et « Aucun » rétablit votre plan. Les courbes des ventilateurs s'affichent en lecture seule. Avec une carte NVIDIA, la page affiche aussi sa température et la vitesse de ses ventilateurs. Corral ne pilote aucun ventilateur dans cette version.
+- **Processus : Disque et GPU masqués par défaut.** Pour réafficher ces colonnes, passez par le menu « Colonnes ». Le panneau de droite et la page Démarrage sont allégés.
+- **Règles : le sélecteur de profil en haut de page.** Il passe en tête, avec un panneau de détail plus court.
+- **Performances et Mode Jeu plus clairs.** Performances s'ouvre sur trois cartes de résumé, avec « Tout » en bouton secondaire. Mode Jeu tient en quatre blocs, et le Journal a ses filtres au-dessus de la liste.
+- **Réglages en six rubriques** : Apparence, Démarrage, Mises à jour, Aide, Raccourcis et Données. Un interrupteur « Avancé » montre les réglages rares : menu Démarrer, message d'accueil, déclenchement et restauration de ProBalance. Aucun réglage n'est supprimé et leurs valeurs par défaut ne changent pas.
+- **Plus de gel à l'ouverture des réglages d'alimentation.** Le plan d'alimentation se lit en arrière-plan.
+- **Le verrou des réglages couvre le Refroidissement.** Dans la fenêtre, le Refroidissement suit la stratégie de verrouillage des réglages.
+- **Sécurité : mise à jour réservée aux administrateurs.** Elle le reste même quand les comptes standard sont autorisés. Les valeurs de session hors limites sont bornées.
+- **Le fichier de configuration n'est plus écrasé par erreur.** S'il ne se lit pas au démarrage (verrouillé ou abîmé), Corral réessaie, puis reprend la dernière sauvegarde lisible (`.bak`), et sinon démarre avec les réglages par défaut sans rien écrire. Une copie du fichier illisible est gardée et un avertissement s'affiche.
+
 ## 3.7.0
 
 - **Refroidissement : profils Silencieux, Équilibré et Performance.** Menu de la zone de notification, à côté du Mode Jeu. Chaque profil est un plan d'alimentation Corral dédié ; le plan de l'utilisateur n'est jamais modifié, et « Aucun » le rétablit.
