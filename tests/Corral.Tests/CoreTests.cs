@@ -163,13 +163,19 @@ public class RuleStoreTests : IDisposable
         File.WriteAllText(path, json);
         var store = new RuleStore(path);
         using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) // verrou tenu pendant tous les essais
+        {
             store.Load();
-        Assert.True(store.Unreadable);
-        Assert.Null(store.CopyPath);
-
-        store.ConfirmUserEdit();
-        Assert.Throws<IOException>(() => store.Save(new Settings())); // erreur claire, rien n'est écrasé
+            Assert.True(store.Unreadable);
+            Assert.Null(store.CopyPath);
+            store.ConfirmUserEdit();
+            Assert.Throws<IOException>(() => store.Save(new Settings())); // erreur claire, rien n'est écrasé
+        }
         Assert.Equal(json, File.ReadAllText(path));
+
+        store.Save(new Settings()); // verrou levé : la copie est refaite puis l'écriture passe
+        Assert.NotNull(store.CopyPath);
+        Assert.Equal(json, File.ReadAllText(Assert.Single(Directory.GetFiles(dir, "config.json.*.bak"))));
+        Assert.DoesNotContain("sain.exe", File.ReadAllText(path));
     }
 
     [Fact]

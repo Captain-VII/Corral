@@ -257,7 +257,7 @@ public sealed class ServiceHost : IDisposable
                 {
                     var error = policies.LockSettings ? Locked
                         : Refuse(client, m.Type) ? AdminOnly
-                        : Save(m.Settings, apply: m.Type == MessageType.Apply);
+                        : Save(m.Settings, apply: m.Type == MessageType.Apply, userEdit: m.Type == MessageType.Apply || m.Flag);
                     if (m.Id != 0) // ligne de commande : elle attend la réponse
                         client.Send(new PipeMessage { Type = MessageType.Result, Id = m.Id, Text = error });
                     if (error == null) // les autres interfaces affichent les nouvelles règles
@@ -303,7 +303,7 @@ public sealed class ServiceHost : IDisposable
     }
 
     /// <summary>Enregistre (et applique) la configuration reçue ; renvoie un message d'erreur ou null.</summary>
-    string? Save(Settings incoming, bool apply)
+    string? Save(Settings incoming, bool apply, bool userEdit)
     {
         incoming.Normalize();
         Policies.Apply(incoming, policies);
@@ -321,7 +321,7 @@ public sealed class ServiceHost : IDisposable
             }
             try
             {
-                if (apply)
+                if (userEdit)
                     store.ConfirmUserEdit(); // seul un vrai changement de réglages permet de remplacer le fichier illisible (pas la position d'une fenêtre)
                 var replaced = store.Unreadable;
                 store.Save(incoming);

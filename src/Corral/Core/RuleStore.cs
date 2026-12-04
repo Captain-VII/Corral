@@ -45,17 +45,7 @@ public sealed class RuleStore : ISettingsStore
             return s;
 
         Unreadable = true;
-        var copy = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-        try
-        {
-            // Une copie identique existe déjà (démarrages précédents) : on la réutilise au lieu d'en ajouter une
-            var same = Directory.GetFiles(ConfigDirectory, Path.GetFileName(FilePath) + ".*.bak")
-                .FirstOrDefault(f => new FileInfo(f).Length == new FileInfo(FilePath).Length && File.ReadAllBytes(f).AsSpan().SequenceEqual(File.ReadAllBytes(FilePath)));
-            if (same == null)
-                File.Copy(FilePath, copy, overwrite: true);
-            CopyPath = same ?? copy;
-        }
-        catch (Exception ex) { copyFailed = true; Log.Error("Copie du fichier illisible impossible", ex); }
+        copyFailed = !TryCopyUnreadable();
 
         if (File.Exists(BackupPath) && TryRead(BackupPath, retry: false) is { } fromBak)
         {
@@ -68,7 +58,30 @@ public sealed class RuleStore : ISettingsStore
         return new Settings();
     }
 
-    Settings? TryRead(string path, bool retry)
+    /// <summary>Garde une copie datée du fichier illisible (ou réutilise une copie identique déjà gardée). Faux si la copie échoue.</summary>
+    bool TryCopyUnreadable()
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(FilePath);
+            var same = Directory.GetFiles(ConfigDirectory, Path.GetFileName(FilePath) + ".*.bak")
+                .FirstOrDefault(f => new FileInfo(f).Length == bytes.Length && File.ReadAllBytes(f).AsSpan().SequenceEqual(bytes));
+            if (same == null)
+            {
+                same = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+                File.WriteAllBytes(same, bytes);
+            }
+            CopyPath = same;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Copie du fichier illisible impossible", ex);
+            return false;
+        }
+    }
+
+    Settings? TryRead(string path, bool retry, bool log = true)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -85,7 +98,8 @@ public sealed class RuleStore : ISettingsStore
             }
             catch (Exception ex)
             {
-                Log.Error($"Lecture de {path} impossible", ex);
+                if (log)
+                    Log.Error($"Lecture de {path} impossible", ex);
                 return null;
             }
         }
@@ -102,12 +116,13 @@ public sealed class RuleStore : ISettingsStore
             Log.Info("Enregistrement ignoré : le fichier de configuration illisible n'est pas écrasé");
             return;
         }
-        if (copyFailed)
-            throw new IOException(Tr("Le fichier des règles est illisible et n'a pas pu être copié : il n'est pas remplacé pour ne rien perdre. Fermez le programme qui le verrouille puis relancez Corral.",
-                "The rules file is unreadable and could not be copied: it is not replaced so nothing is lost. Close the program locking it, then restart Corral."));
+        // Verrou levé depuis : on réessaie la copie avant d'écrire
+        if (copyFailed && (copyFailed = !TryCopyUnreadable()))
+            throw new IOException(Tr("Le fichier des règles est illisible et n'a pas pu être copié : il n'est pas remplacé pour ne rien perdre. Fermez le programme qui le verrouille puis réessayez.",
+                "The rules file is unreadable and could not be copied: it is not replaced so nothing is lost. Close the program locking it, then try again."));
         Directory.CreateDirectory(ConfigDirectory);
         // Dernière version lisible gardée en .bak, seulement si le fichier actuel se lit à l'instant (sinon il écraserait une bonne sauvegarde)
-        if (File.Exists(FilePath) && TryRead(FilePath, retry: false) != null)
+        if (File.Exists(FilePath) && TryRead(FilePath, retry: false, log: false) != null)
             try { File.Copy(FilePath, BackupPath, overwrite: true); } catch (Exception ex) { Log.Error("Sauvegarde .bak impossible", ex); }
         var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));

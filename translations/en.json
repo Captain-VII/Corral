@@ -318,7 +318,7 @@
   "Le fermer": "Close it",
   "Le fichier des règles est illisible : réglages par défaut utilisés, le fichier n'est pas touché tant que vous ne modifiez rien.": "The rules file is unreadable: default settings are used and the file is left alone until you change something.",
   "Le fichier des règles est illisible : vos règles ont été reprises de la dernière sauvegarde.": "The rules file is unreadable: your rules were restored from the last backup.",
-  "Le fichier des règles est illisible et n'a pas pu être copié : il n'est pas remplacé pour ne rien perdre. Fermez le programme qui le verrouille puis relancez Corral.": "The rules file is unreadable and could not be copied: it is not replaced so nothing is lost. Close the program locking it, then restart Corral.",
+  "Le fichier des règles est illisible et n'a pas pu être copié : il n'est pas remplacé pour ne rien perdre. Fermez le programme qui le verrouille puis réessayez.": "The rules file is unreadable and could not be copied: it is not replaced so nothing is lost. Close the program locking it, then try again.",
   "Le fichier des règles est illisible. Corral démarre avec les réglages par défaut et ne touchera pas à votre fichier tant que vous ne modifiez rien.": "The rules file is unreadable. Corral starts with default settings and will not touch your file until you change something.",
   "Le fichier des règles est illisible. Vos règles ont été reprises de la dernière sauvegarde.": "The rules file is unreadable. Your rules were restored from the last backup.",
   "Le fichier téléchargé est une version {version.ToString(3)}, pas plus récente que celle installée": "The downloaded file is version {version.ToString(3)}, not newer than the installed one",
