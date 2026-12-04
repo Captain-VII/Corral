@@ -308,7 +308,16 @@ public sealed class ServiceHost : IDisposable
                 catch (Exception ex) { Log.Error("Configuration du service", ex); }
                 fresh = false;
             }
-            try { store.Save(incoming); }
+            try
+            {
+                store.ConfirmUserEdit(); // l'utilisateur a modifié ses réglages : le fichier illisible peut être remplacé
+                var replaced = store.Unreadable;
+                store.Save(incoming);
+                if (replaced && !store.Unreadable)
+                    server.Broadcast(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = store.CopyPath != null
+                        ? Tr($"L'ancien fichier de règles était illisible. Une copie est gardée ici : {store.CopyPath}", $"The old rules file was unreadable. A copy is kept here: {store.CopyPath}")
+                        : Tr("L'ancien fichier de règles était illisible.", "The old rules file was unreadable.") });
+            }
             catch (Exception ex)
             {
                 Log.Error("Enregistrement de la configuration", ex);

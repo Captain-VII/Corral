@@ -100,12 +100,12 @@ static class Program
         {
             // Premier démarrage du service : il reprend la configuration de l'exe portable
             settings = localStore.Load();
-            WarnIfUnreadable(localStore);
             Policies.Apply(settings, Policies.Current);
             remote.UpdateSettings(settings);
             Log.Info(Tr("Configuration de l'exe portable transmise au service", "Portable exe settings handed over to the service"));
         }
         Lang.Set(settings.Language);
+        WarnIfUnreadable(localStore); // après Lang.Set : bonne langue
         Profiles.Ensure(settings, Tr("Principal", "Main"));
         UI.Theme.Set(settings.Theme);
         if (Installation.IsMsi)
@@ -130,8 +130,8 @@ static class Program
         PowerPlanManager.RecoverFromCrash(powerApi, powerStateFile);
 
         var settings = PrepareSettings(store, Policies.Current, Policies.Current.LoadFleet(store.ConfigDirectory));
-        WarnIfUnreadable(store);
         Lang.Set(settings.Language);
+        WarnIfUnreadable(store);
         UI.Theme.Set(settings.Theme);
 
         if (Updater.IsPublishedBuild)

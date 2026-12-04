@@ -300,6 +300,16 @@ public class ServiceTests : IDisposable
         Wait(() => { lock (notes) return notes.FirstOrDefault(); }, "notification aux interfaces");
     }
 
+    [Fact]
+    public void SaveFromInterfaceReplacesUnreadableFileAndSurvivesRestart()
+    {
+        File.WriteAllText(Path.Combine(dir, "config.json"), "{ pas du json");
+        using (var host = StartHost())
+            Assert.Equal(Corral.Cli.Ok, Cli("rules", "add", "survit.exe", "--priority", "belownormal").Code);
+        Assert.Contains(new RuleStore(Path.Combine(dir, "config.json")).Load().Rules, r => r.Pattern == "survit.exe");
+        Assert.Single(Directory.GetFiles(dir, "config.json.*.bak")); // la copie de l'ancien fichier est gardée
+    }
+
     (int Code, string Out, string Err) Cli(params string[] args)
     {
         var (o, e) = (new StringWriter(), new StringWriter());

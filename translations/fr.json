@@ -286,6 +286,8 @@
   "L {Units.Rate(s.DiskRead)}   É {Units.Rate(s.DiskWrite)}": "L {Units.Rate(s.DiskRead)}   É {Units.Rate(s.DiskWrite)}",
   "L'accueil s'affichera au prochain lancement de Corral.": "L'accueil s'affichera au prochain lancement de Corral.",
   "L'accès au disque n'est pas modifié.": "L'accès au disque n'est pas modifié.",
+  "L'ancien fichier de règles était illisible.": "L'ancien fichier de règles était illisible.",
+  "L'ancien fichier de règles était illisible. Une copie est gardée ici : {store.CopyPath}": "L'ancien fichier de règles était illisible. Une copie est gardée ici : {store.CopyPath}",
   "L'icône près de l'horloge affiche le pourcentage du processeur : vert, orange au-delà de 60 %, rouge au-delà de 85 %.": "L'icône près de l'horloge affiche le pourcentage du processeur : vert, orange au-delà de 60 %, rouge au-delà de 85 %.",
   "La langue change au redémarrage de Corral. Vos réglages sont conservés.": "La langue change au redémarrage de Corral. Vos réglages sont conservés.",
   "La ligne de commande nécessite l'installation de Corral (MSI) : son service n'est pas installé.": "La ligne de commande nécessite l'installation de Corral (MSI) : son service n'est pas installé.",

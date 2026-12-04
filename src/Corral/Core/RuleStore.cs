@@ -22,7 +22,7 @@ public sealed class RuleStore : ISettingsStore
     const int ReadDelayMs = 200;
     string BackupPath => FilePath + ".bak";
     bool writeBlocked;
-    bool mainSuspect;
+    bool copyFailed;
 
     /// <summary>Le fichier existait mais n'a pas pu être lu (même après plusieurs essais).</summary>
     public bool Unreadable { get; private set; }
@@ -37,17 +37,17 @@ public sealed class RuleStore : ISettingsStore
     /// </summary>
     public Settings Load()
     {
-        Unreadable = FromBackup = writeBlocked = mainSuspect = false;
+        Unreadable = FromBackup = writeBlocked = copyFailed = false;
         CopyPath = null;
         if (!File.Exists(FilePath))
             return new Settings();
         if (TryRead(FilePath, retry: true) is { } s)
             return s;
 
-        Unreadable = mainSuspect = true;
+        Unreadable = true;
         var copy = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
         try { File.Copy(FilePath, copy, overwrite: true); CopyPath = copy; }
-        catch (Exception ex) { Log.Error("Copie du fichier illisible impossible", ex); }
+        catch (Exception ex) { copyFailed = true; Log.Error("Copie du fichier illisible impossible", ex); }
 
         if (File.Exists(BackupPath) && TryRead(BackupPath, retry: false) is { } fromBak)
         {
@@ -89,19 +89,20 @@ public sealed class RuleStore : ISettingsStore
     /// <summary>Écriture atomique (fichier temporaire puis remplacement). Sans effet tant que le fichier illisible est protégé.</summary>
     public void Save(Settings settings)
     {
-        if (writeBlocked)
+        // Sans copie du fichier illisible (verrou, disque), l'écraser perdrait peut-être des règles saines
+        if (writeBlocked || copyFailed)
         {
             Log.Info("Enregistrement ignoré : le fichier de configuration illisible n'est pas écrasé");
             return;
         }
         Directory.CreateDirectory(ConfigDirectory);
-        // Dernière version lisible gardée en .bak (pas si le fichier actuel est suspect : il écraserait une bonne sauvegarde)
-        if (!mainSuspect && File.Exists(FilePath))
+        // Dernière version lisible gardée en .bak, seulement si le fichier actuel se lit à l'instant (sinon il écraserait une bonne sauvegarde)
+        if (File.Exists(FilePath) && TryRead(FilePath, retry: false) != null)
             try { File.Copy(FilePath, BackupPath, overwrite: true); } catch (Exception ex) { Log.Error("Sauvegarde .bak impossible", ex); }
         var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
         File.Move(tmp, FilePath, overwrite: true);
-        mainSuspect = false;
+        Unreadable = FromBackup = false; // le fichier vient d'être remplacé par une version saine
     }
 
     sealed class RulesFile

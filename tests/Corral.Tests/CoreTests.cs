@@ -153,6 +153,42 @@ public class RuleStoreTests : IDisposable
     }
 
     [Fact]
+    public void LockedFileNeverOverwrittenWhenCopyFailed()
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "config.json");
+        var good = new Settings();
+        good.Rules.Add(new Rule { Pattern = "sain.exe" });
+        var json = System.Text.Json.JsonSerializer.Serialize(good, RuleStore.Options);
+        File.WriteAllText(path, json);
+        var store = new RuleStore(path);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) // verrou tenu pendant tous les essais
+            store.Load();
+        Assert.True(store.Unreadable);
+        Assert.Null(store.CopyPath);
+
+        store.ConfirmUserEdit();
+        store.Save(new Settings());
+        Assert.Equal(json, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void CorruptedMainDoesNotReplaceGoodBackup()
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "config.json");
+        var good = new Settings();
+        good.Rules.Add(new Rule { Pattern = "bak.exe" });
+        var store = new RuleStore(path);
+        store.Save(good);
+        store.Save(good); // crée le .bak
+        File.WriteAllText(path, "{ abîmé après le chargement");
+        store.Save(new Settings());
+        var bak = System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(path + ".bak"), RuleStore.Options)!;
+        Assert.Equal("bak.exe", bak.Rules.Single().Pattern);
+    }
+
+    [Fact]
     public void LockedFileIsRetriedUntilReleased()
     {
         Directory.CreateDirectory(dir);
