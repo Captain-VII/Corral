@@ -391,7 +391,7 @@ public sealed partial class MainForm : Form
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         var w = settings.Window;
         (w.X, w.Y, w.Width, w.Height) = (b.X, b.Y, b.Width, b.Height);
-        SaveSettings();
+        SaveSettings(userEdit: false);
     }
 
     // ---------- Raccourcis clavier ----------
@@ -440,12 +440,15 @@ public sealed partial class MainForm : Form
     }
 
     /// <summary>Enregistre sans relancer le moteur (réglages purement visuels).</summary>
-    void SaveSettings()
+    /// <param name="userEdit">Vrai pour un vrai changement de réglage ; faux pour une simple position de fenêtre (ne remplace pas un fichier illisible).</param>
+    void SaveSettings(bool userEdit = true)
     {
         if (Policies.StandardUser)
             return; // le service refuserait (et noterait un refus à chaque fermeture de la fenêtre)
         try
         {
+            if (userEdit)
+                store.ConfirmUserEdit();
             store.Save(settings);
         }
         catch (Exception ex)

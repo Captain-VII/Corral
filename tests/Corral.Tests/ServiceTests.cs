@@ -366,6 +366,48 @@ public class ServiceTests : IDisposable
         Wait(() => { lock (notes) return notes.FirstOrDefault(); }, "notification aux interfaces");
     }
 
+    [Fact]
+    public void SaveFromInterfaceReplacesUnreadableFileAndSurvivesRestart()
+    {
+        File.WriteAllText(Path.Combine(dir, "config.json"), "{ pas du json");
+        using (var host = StartHost())
+            Assert.Equal(Corral.Cli.Ok, Cli("rules", "add", "survit.exe", "--priority", "belownormal").Code);
+        Assert.Contains(new RuleStore(Path.Combine(dir, "config.json")).Load().Rules, r => r.Pattern == "survit.exe");
+        Assert.Single(Directory.GetFiles(dir, "config.json.*.bak")); // la copie de l'ancien fichier est gardée
+    }
+
+    [Fact]
+    public void SaveWithoutApplyLeavesUnreadableFileAndInterfaceIsWarned()
+    {
+        var path = Path.Combine(dir, "config.json");
+        File.WriteAllText(path, "{ pas du json");
+        using var host = StartHost();
+        using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        var notes = new List<string>();
+        remote.Notification += (_, message) => { lock (notes) notes.Add(message); };
+        remote.Start();
+        Wait(() => { lock (notes) return notes.FirstOrDefault(); }, "avertissement à la connexion");
+
+        remote.Save(new Settings()); // position de fenêtre : pas un changement de règles
+        Assert.NotNull(remote.SetPriorityOnce(4, "System", ProcessPriorityClass.High)); // aller-retour : le Save précédent est traité
+        Assert.Equal("{ pas du json", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void UserEditSaveReplacesUnreadableFile()
+    {
+        var path = Path.Combine(dir, "config.json");
+        File.WriteAllText(path, "{ pas du json");
+        using var host = StartHost();
+        using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        remote.Start();
+        var s = new Settings();
+        s.Rules.Add(new Rule { Pattern = "option.exe" });
+        remote.ConfirmUserEdit(); // réglage modifié par l'utilisateur (Save sans Apply)
+        remote.Save(s);
+        Wait(() => File.ReadAllText(path).Contains("option.exe") ? "" : null, "fichier remplacé");
+    }
+
     (int Code, string Out, string Err) Cli(params string[] args)
     {
         var (o, e) = (new StringWriter(), new StringWriter());

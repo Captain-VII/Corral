@@ -298,7 +298,16 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
 
     public void UpdateSettings(Settings settings) => Send(new PipeMessage { Type = MessageType.Apply, Settings = settings });
 
-    public void Save(Settings settings) => Send(new PipeMessage { Type = MessageType.Save, Settings = settings });
+    volatile bool userEdit;
+    /// <summary>Le prochain Save vient d'un vrai changement de l'utilisateur : le service peut remplacer un fichier illisible.</summary>
+    public void ConfirmUserEdit() => userEdit = true;
+
+    public void Save(Settings settings)
+    {
+        var edit = userEdit;
+        userEdit = false;
+        Send(new PipeMessage { Type = MessageType.Save, Settings = settings, Flag = edit });
+    }
 
     /// <summary>Applique la configuration et attend la réponse du service ; renvoie un message d'erreur ou null.</summary>
     public Task<string?> ApplyAsync(Settings settings) =>
