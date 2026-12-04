@@ -75,7 +75,18 @@ public sealed partial class MainForm
     /// <summary>Plan actif : le profil dont le plan est actif, ou « Aucun » s'il n'y a pas de plan Corral. Le bouton du plan actif est désactivé.</summary>
     void RefreshCoolingPlan()
     {
-        var active = CoolingPlans.ProfileOf(new PowerCfg().GetActive());
+        if (!IsHandleCreated)
+            return;
+        // powercfg lance un processus : hors du thread d'interface, retour par BeginInvoke
+        Task.Run(() => CoolingPlans.ProfileOf(new PowerCfg().GetActive())).ContinueWith(t =>
+        {
+            try { BeginInvoke(new Action<CoolingProfile>(ShowCoolingPlan), t.IsFaulted ? CoolingProfile.None : t.Result); }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { } // fenêtre fermée pendant la lecture
+        }, TaskScheduler.Default);
+    }
+
+    void ShowCoolingPlan(CoolingProfile active)
+    {
         coolingActive.Text = Tr("Plan actif : ", "Active plan: ") + (active == CoolingProfile.None ? Tr("votre plan d'origine", "your original plan") : CoolingName(active));
         foreach (var (profile, button) in coolingButtons)
         {

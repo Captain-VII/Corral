@@ -48,6 +48,42 @@ public class UiSmokeTests
     static IEnumerable<Control> All(Control root) => root.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
 
     [Fact]
+    public void AdvancedSwitchShowsAndHidesExpertRows()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralAdv_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings();
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            form.Show();
+            Application.DoEvents();
+            // Une ligne des Options et deux cartes ProBalance sont rangées en Avancé
+            bool Visible(string page, string? section, Func<Control, bool> match)
+            {
+                form.ShowPage(page);
+                if (section != null)
+                    form.ShowOptionSection(section);
+                Application.DoEvents();
+                return All(form).Single(match).Visible;
+            }
+            bool StartMenuRow() => Visible("Options", "Démarrage", c => c is Label l && l.Text == Lang.Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"));
+            bool Trigger() => Visible("ProBalance", null, c => c is Card k && k.Title == Lang.Tr("Déclenchement", "Trigger") && All(k).OfType<NumericUpDown>().Any());
+            Assert.False(StartMenuRow());
+            Assert.False(Trigger());
+            form.SetAdvancedOptions(true);
+            Assert.True(StartMenuRow());
+            Assert.True(Trigger());
+            form.SetAdvancedOptions(false);
+            Assert.False(StartMenuRow());
+            Assert.False(Trigger());
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
+    [Fact]
     public void ScreenReadersGetNamesForEveryControl()
     {
         var dir = Path.Combine(Path.GetTempPath(), "CorralA11y_" + Guid.NewGuid().ToString("N"));

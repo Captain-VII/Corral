@@ -13,6 +13,14 @@ public sealed partial class MainForm
     readonly ToggleSwitch advancedSwitch = new(); // « Avancé » : affiche les réglages experts
     readonly List<Control> advancedRows = new();  // masqués tant que l'interrupteur est éteint
 
+    /// <summary>Range un contrôle parmi les réglages experts : masqué tant que « Avancé » est éteint (toutes pages).</summary>
+    T Advanced<T>(T control) where T : Control
+    {
+        control.Visible = advancedSwitch.Checked;
+        advancedRows.Add(control);
+        return control;
+    }
+
     readonly Label hotkeyStatus = new() { AutoSize = true, Tag = Theme.HintTag, MaximumSize = new Size(640, 0), Margin = new Padding(0, 6, 0, 0) };
 
     /// <summary>Affiche les raccourcis qui n'ont pas pu être enregistrés (déjà pris par une autre application).</summary>
@@ -128,7 +136,7 @@ public sealed partial class MainForm
                     "Small window above everything, even a windowed game, with CPU and memory. Drag it with the mouse, right-click to hide it."), overlaySwitch)), Tr("Apparence", "Appearance")));
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Lancer Corral à l'ouverture de session", "Start Corral when I sign in"), Tr("Démarre réduit dans la zone de notification, avec les droits administrateur.", "Starts minimized in the notification area, with administrator rights."), autoStart),
-            SettingRow(Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"), Tr("Pour le retrouver avec la recherche Windows. Le raccourci suit l'exe s'il est déplacé.", "To find it with Windows search. The shortcut follows the exe if it is moved."), startMenu)), Tr("Démarrage", "Startup")));
+            Advanced(SettingRow(Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"), Tr("Pour le retrouver avec la recherche Windows. Le raccourci suit l'exe s'il est déplacé.", "To find it with Windows search. The shortcut follows the exe if it is moved."), startMenu))), Tr("Démarrage", "Startup")));
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Rechercher les mises à jour automatiquement", "Check for updates automatically"), Tr("Au démarrage, puis toutes les 6 heures.", "At startup, then every 6 hours."), updates),
             SettingRow($"Version {Updater.CurrentVersion.ToString(3)}",
