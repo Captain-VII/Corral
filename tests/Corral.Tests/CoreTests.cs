@@ -195,6 +195,20 @@ public class RuleStoreTests : IDisposable
     }
 
     [Fact]
+    public void DifferentUnreadableFilesInSameSecondKeepBothCopies()
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "config.json");
+        for (var i = 0; i < 3; i++)
+        {
+            File.WriteAllText(path, "{ illisible " + i);
+            new RuleStore(path).Load(); // trois chargements rapides, contenus différents
+        }
+        var copies = Directory.GetFiles(dir, "config.json.*.bak").Select(File.ReadAllText).Order().ToArray();
+        Assert.Equal(new[] { "{ illisible 0", "{ illisible 1", "{ illisible 2" }, copies);
+    }
+
+    [Fact]
     public void RepeatedStartsKeepOneCopyOfSameUnreadableFile()
     {
         Directory.CreateDirectory(dir);

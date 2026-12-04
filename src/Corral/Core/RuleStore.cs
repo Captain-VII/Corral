@@ -23,6 +23,7 @@ public sealed class RuleStore : ISettingsStore
     string BackupPath => FilePath + ".bak";
     bool writeBlocked;
     bool copyFailed;
+    bool ignoreLogged;
 
     /// <summary>Le fichier existait mais n'a pas pu être lu (même après plusieurs essais).</summary>
     public bool Unreadable { get; private set; }
@@ -37,7 +38,7 @@ public sealed class RuleStore : ISettingsStore
     /// </summary>
     public Settings Load()
     {
-        Unreadable = FromBackup = writeBlocked = copyFailed = false;
+        Unreadable = FromBackup = writeBlocked = copyFailed = ignoreLogged = false;
         CopyPath = null;
         if (!File.Exists(FilePath))
             return new Settings();
@@ -68,7 +69,11 @@ public sealed class RuleStore : ISettingsStore
                 .FirstOrDefault(f => new FileInfo(f).Length == bytes.Length && File.ReadAllBytes(f).AsSpan().SequenceEqual(bytes));
             if (same == null)
             {
-                same = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+                // Nom unique : deux contenus différents dans la même seconde ne s'écrasent pas
+                var stamp = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}";
+                same = stamp + ".bak";
+                for (var i = 1; File.Exists(same); i++)
+                    same = $"{stamp}-{i}.bak";
                 File.WriteAllBytes(same, bytes);
             }
             CopyPath = same;
@@ -106,14 +111,16 @@ public sealed class RuleStore : ISettingsStore
     }
 
     /// <summary>L'utilisateur a modifié ses réglages : on peut désormais remplacer le fichier illisible (sa copie est gardée).</summary>
-    public void ConfirmUserEdit() => writeBlocked = false;
+    public void ConfirmUserEdit() => writeBlocked = ignoreLogged = false;
 
     /// <summary>Écriture atomique (fichier temporaire puis remplacement). Sans effet tant que le fichier illisible est protégé.</summary>
     public void Save(Settings settings)
     {
         if (writeBlocked)
         {
-            Log.Info("Enregistrement ignoré : le fichier de configuration illisible n'est pas écrasé");
+            if (!ignoreLogged) // une seule ligne tant que l'état ne change pas
+                Log.Info("Enregistrement ignoré : le fichier de configuration illisible n'est pas écrasé");
+            ignoreLogged = true;
             return;
         }
         // Verrou levé depuis : on réessaie la copie avant d'écrire
