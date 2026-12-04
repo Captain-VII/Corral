@@ -238,6 +238,72 @@ public class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateIsRefusedForStandardAccount()
+    {
+        WriteQuietConfig();
+        using var host = StartHost(admin: false);
+        using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        remote.Start();
+        Assert.Contains("administr", await remote.InstallUpdateAsync() ?? "");
+        Assert.False(host.Updating); // aucune installation lancée
+    }
+
+    [Fact]
+    public async Task UpdateStaysAdminOnlyEvenWithAllowStandardUsers()
+    {
+        WriteQuietConfig();
+        using (var host = StartHost(new PolicySet(AllowStandardUsers: true), admin: false))
+        {
+            using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+            remote.Start();
+            Assert.Contains("administr", await remote.InstallUpdateAsync() ?? "");
+            Assert.False(host.Updating);
+        }
+        // Un administrateur passe la porte : sans réseau, DisableUpdates donne un refus d'une autre nature
+        using (StartHost(new PolicySet(AllowStandardUsers: true, DisableUpdates: true), admin: true))
+        {
+            using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+            remote.Start();
+            Assert.DoesNotContain("administr", await remote.InstallUpdateAsync() ?? "");
+        }
+    }
+
+    [Fact]
+    public void SessionStateIsBounded()
+    {
+        var wild = ServiceHost.Bound(new SessionState(-5, 1e300, true))!;
+        Assert.Equal(0, wild.ForegroundPid);
+        Assert.Equal(365 * 86400, wild.IdleSeconds);
+        Assert.Equal(0, ServiceHost.Bound(new SessionState(4, double.NaN, false))!.IdleSeconds);
+        Assert.Equal(0, ServiceHost.Bound(new SessionState(4, -1, false))!.IdleSeconds);
+        Assert.Equal(12.5, ServiceHost.Bound(new SessionState(4, 12.5, false))!.IdleSeconds);
+        Assert.Null(ServiceHost.Bound(null));
+        TimeSpan.FromSeconds(wild.IdleSeconds); // ne lève plus OverflowException
+    }
+
+    [Fact]
+    public void ConcurrentApplyEndsOnTheLastSavedVersion()
+    {
+        WriteQuietConfig();
+        using var host = StartHost();
+        var pushed = new List<Settings>();
+        host.PushToEngine = s => { lock (pushed) pushed.Add(s); };
+        for (int round = 0; round < 50; round++)
+        {
+            lock (pushed) pushed.Clear();
+            Parallel.For(0, 2, i =>
+            {
+                var s = new Settings();
+                s.Rules.Add(new Rule { Pattern = $"r{round}_{i}.exe" });
+                host.Save(s, apply: true);
+            });
+            // Le moteur doit avoir reçu en dernier ce que le service a enregistré en dernier
+            lock (pushed)
+                Assert.Equal(host.Current.Rules.Single().Pattern, pushed.Last().Rules.Single().Pattern);
+        }
+    }
+
+    [Fact]
     public void AllowStandardUsersPolicyRestoresChanges()
     {
         WriteQuietConfig();

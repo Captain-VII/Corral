@@ -83,6 +83,7 @@ public sealed class ServiceHost : IDisposable
         }
         settings = Program.PrepareSettings(store, policies, fleet);
 
+        PushToEngine = s => engine!.UpdateSettings(s);
         server = new PipeServer(pipeName, firstInstance, isAdmin);
         engine = new Engine(RuleStore.Clone(settings), powerApi, powerStateFile, () => server.ActiveClient()?.Session?.ForegroundPid ?? 0)
         {
@@ -150,7 +151,6 @@ public sealed class ServiceHost : IDisposable
     public void RefreshFleet()
     {
         var next = policies.LoadFleet(dir);
-        Settings updated;
         lock (sync)
         {
             if (disposed || JsonSerializer.Serialize(next, RuleStore.Options) == JsonSerializer.Serialize(fleet, RuleStore.Options))
@@ -159,10 +159,9 @@ public sealed class ServiceHost : IDisposable
             Fleet.Apply(settings, fleet);
             try { store.Save(settings); }
             catch (Exception ex) { Log.Error("Enregistrement de la configuration", ex); }
-            updated = RuleStore.Clone(settings);
             server.Broadcast(new PipeMessage { Type = MessageType.Settings, Settings = settings });
+            PushToEngine(RuleStore.Clone(settings)); // sous le verrou : l'ordre d'application suit l'ordre d'enregistrement
         }
-        engine.UpdateSettings(updated);
         Log.Info(Tr($"Configuration de parc n° {next?.Serial} appliquée", $"Fleet configuration #{next?.Serial} applied"));
     }
 
@@ -215,9 +214,9 @@ public sealed class ServiceHost : IDisposable
     bool Restricted(PipeClient client) => !client.IsAdmin && !policies.AllowStandardUsers;
 
     /// <summary>Refuse une commande d'un compte standard (journalisé une fois par commande refusée).</summary>
-    bool Refuse(PipeClient client, string command)
+    bool Refuse(PipeClient client, string command, bool adminOnly = false)
     {
-        if (!Restricted(client))
+        if (!(adminOnly ? !client.IsAdmin : Restricted(client)))
             return false;
         Log.Warn(Tr($"Commande « {command} » refusée : compte standard (session {client.SessionId})",
             $"Command “{command}” refused: standard account (session {client.SessionId})"));
@@ -243,12 +242,19 @@ public sealed class ServiceHost : IDisposable
             client.Send(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = UnreadableText(replaced: false) });
     }
 
+    /// <summary>Un client peut envoyer n'importe quoi : inactivité bornée à un an (TimeSpan.FromSeconds(1e300) lève une exception dans le moteur), PID positif.</summary>
+    internal static SessionState? Bound(SessionState? s) => s == null ? null : s with
+    {
+        IdleSeconds = double.IsFinite(s.IdleSeconds) ? Math.Clamp(s.IdleSeconds, 0, 365 * 86400) : 0,
+        ForegroundPid = Math.Max(s.ForegroundPid, 0),
+    };
+
     void OnReceived(PipeClient client, PipeMessage m)
     {
         switch (m.Type)
         {
             case MessageType.Session:
-                client.Session = m.Session;
+                client.Session = Bound(m.Session);
                 client.SessionTime = DateTime.UtcNow;
                 break;
             case MessageType.Save:
@@ -297,13 +303,24 @@ public sealed class ServiceHost : IDisposable
                 });
                 break;
             case MessageType.Update:
-                _ = UpdateAsync(client, m.Id);
+                // Le MSI s'installe avec les droits de SYSTEM et redémarre le service : réservé aux administrateurs,
+                // même avec AllowStandardUsers (cette stratégie ne concerne que les réglages)
+                if (Refuse(client, m.Type, adminOnly: true))
+                    client.Send(new PipeMessage { Type = MessageType.Result, Id = m.Id, Text = AdminOnly });
+                else
+                    _ = UpdateAsync(client, m.Id);
                 break;
         }
     }
 
+    /// <summary>Remplace la configuration du moteur (les tests y branchent un espion).</summary>
+    internal Action<Settings> PushToEngine { get; set; } = _ => { };
+
+    /// <summary>Configuration en vigueur (tests).</summary>
+    internal Settings Current { get { lock (sync) return settings; } }
+
     /// <summary>Enregistre (et applique) la configuration reçue ; renvoie un message d'erreur ou null.</summary>
-    string? Save(Settings incoming, bool apply, bool userEdit)
+    internal string? Save(Settings incoming, bool apply, bool userEdit = false)
     {
         incoming.Normalize();
         Policies.Apply(incoming, policies);
@@ -335,9 +352,9 @@ public sealed class ServiceHost : IDisposable
                 error = Tr($"Configuration appliquée mais non enregistrée : {ex.Message}", $"Settings applied but not saved: {ex.Message}");
                 server.Broadcast(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = error });
             }
+            if (apply)
+                PushToEngine(RuleStore.Clone(incoming)); // même verrou que l'enregistrement : deux Apply proches finissent sur la dernière version
         }
-        if (apply)
-            engine.UpdateSettings(RuleStore.Clone(incoming));
         return error;
     }
 
