@@ -7,7 +7,7 @@ namespace Corral.UI;
 static class Ui
 {
     public static readonly Font Base = new("Segoe UI", 9.75f);
-    public static readonly Font Title = new("Segoe UI Semibold", 18f);
+    public static readonly Font Title = new("Segoe UI Semibold", 20f); // titre de page (maquette)
     public static readonly Font Section = new("Segoe UI Semibold", 11f);
     public static readonly Font Strong = new("Segoe UI Semibold", 9.75f);
     public static readonly Font Brand = new("Segoe UI Semibold", 13f);
@@ -53,7 +53,7 @@ public sealed class ModernButton : Button
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
         Font = Ui.Base;
-        Height = 32;
+        Height = 44; // zone de clic ; le bouton visible fait 40 px (voir OnPaint)
         Margin = new Padding(4, 0, 4, 0);
         Cursor = Cursors.Hand;
         UpdateWidth();
@@ -82,27 +82,34 @@ public sealed class ModernButton : Button
     protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
+    /// <summary>Teinte d'accent pour le survol et l'enfoncement : plus foncée en clair, plus claire en sombre (le texte sombre reste lisible).</summary>
+    static Color Shade(Color accent, double keep) =>
+        Theme.HighContrast ? accent : Ui.Blend(accent, Theme.IsDark ? Color.White : Color.Black, keep);
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var p = Theme.Current;
         var g = e.Graphics;
         g.Clear(Ui.ParentBack(this));
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        // Corps visible de 40 px dans une zone de clic de 44 px ; enfoncé, il descend de 1 px
+        float dy = down && Enabled ? 1 : 0;
+        var r = new RectangleF(0.5f, 2.5f + dy, Width - 1.5f, 39f);
 
         Color back, fore, border;
         if (!Enabled)
-            (back, fore, border) = (p.Surface2, p.Muted, p.Surface2);
+            (back, fore, border) = (p.Back, p.Muted, p.Border);
         else if (Primary)
         {
-            back = down ? Ui.Blend(p.Accent, Color.Black, 0.8) : hover ? Ui.Blend(p.Accent, Color.White, 0.88) : p.Accent;
-            (fore, border) = (Color.White, back);
+            back = down ? Shade(p.Accent, 0.8) : hover ? Shade(p.Accent, 0.9) : p.Accent;
+            (fore, border) = (p.OnAccent, back);
         }
         else if (Toggled)
             (back, fore, border) = (Ui.Blend(p.Accent, p.Surface, 0.18), p.Fore, p.Accent);
         else
         {
-            back = down ? p.Border : hover ? p.Hover : p.Surface2;
+            // Enfoncé : #DEDEDE en clair ; en sombre, plus foncé que le survol pour rester distinct
+            back = down ? (Theme.IsDark ? Ui.Blend(p.Surface2, p.Back, 0.5) : p.Border) : hover ? p.Hover : p.Surface2;
             (fore, border) = (p.Fore, p.Border);
         }
 
@@ -115,11 +122,11 @@ public sealed class ModernButton : Button
         }
         if (Focused && ShowFocusCues)
         {
-            using var focus = Ui.Rounded(new RectangleF(2.5f, 2.5f, Width - 5.5f, Height - 5.5f), 4);
-            using var pen = new Pen(Primary ? Color.White : p.Accent) { DashStyle = DashStyle.Dot };
+            using var focus = Ui.Rounded(new RectangleF(2.5f, 4.5f + dy, Width - 5.5f, 35f), 4);
+            using var pen = new Pen(Primary ? p.OnAccent : p.Accent) { DashStyle = DashStyle.Dot };
             g.DrawPath(pen, focus);
         }
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, fore,
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 2 + (int)dy, Width, 40), fore,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 }
@@ -160,7 +167,7 @@ public sealed class ToggleSwitch : CheckBox
         }
         float knob = track.Height - 8;
         float x = Checked ? track.Right - knob - 4 : track.Left + 4;
-        using (var brush = new SolidBrush(Checked ? Color.White : p.Muted))
+        using (var brush = new SolidBrush(Checked ? p.OnAccent : p.Muted))
             g.FillEllipse(brush, x, track.Top + 4, knob, knob);
         if (Focused && ShowFocusCues)
         {
@@ -173,7 +180,7 @@ public sealed class ToggleSwitch : CheckBox
 /// <summary>Carte : surface arrondie avec titre optionnel, contenant un seul contrôle.</summary>
 public sealed class Card : Panel
 {
-    const int Pad = 18, TitleHeight = 32;
+    const int Pad = 16, TitleHeight = 32;
     readonly Control content;
 
     public Card(Control content, string? title = null, bool fill = false)
@@ -183,7 +190,7 @@ public sealed class Card : Panel
         Fill = fill;
         DoubleBuffered = true;
         ResizeRedraw = true;
-        Margin = new Padding(0, 0, 0, 14);
+        Margin = new Padding(0, 0, 0, CardStack.Gap);
         Padding = fill ? new Padding(6) : new Padding(Pad, Pad + (title == null ? 0 : TitleHeight), Pad, Pad);
         Controls.Add(content);
     }
@@ -241,12 +248,13 @@ public sealed class Card : Panel
 /// hauteur minimale et s'étire pour remplir la hauteur restante.</summary>
 public sealed class CardStack : Panel
 {
-    const int Gap = 14, ColumnWidth = 600;
+    /// <summary>Espace entre cartes, et marge de la page (base 8 px de la maquette).</summary>
+    public const int Gap = 24, ColumnWidth = 600;
 
     public CardStack()
     {
         AutoScroll = true;
-        Padding = new Padding(0, 0, 8, 0);
+        Padding = new Padding(Gap);
     }
 
     public HashSet<Control> Wide { get; } = new();
@@ -269,7 +277,9 @@ public sealed class CardStack : Panel
             int cols = Math.Clamp((width + Gap) / (ColumnWidth + Gap), 1, Math.Max(1, cards.Count(c => !Wide.Contains(c))));
             int colWidth = (width - Gap * (cols - 1)) / cols;
             var bottoms = new int[cols];
+            Array.Fill(bottoms, Padding.Top);
             var origin = AutoScrollPosition;
+            int left = origin.X + Padding.Left;
             int Height(Control c, int w) => c == Grow ? c.MinimumSize.Height : c.GetPreferredSize(new Size(w, 0)).Height;
             // Positions calculées d'abord, appliquées ensuite une seule fois : la carte qui s'étire ne passe plus
             // par sa hauteur minimale à chaque mise à jour (la courbe clignotait chaque seconde)
@@ -280,17 +290,17 @@ public sealed class CardStack : Panel
                 if (Wide.Contains(c))
                 {
                     int top = bottoms.Max();
-                    bounds[i] = new Rectangle(origin.X, origin.Y + top, width, Height(c, width));
+                    bounds[i] = new Rectangle(left, origin.Y + top, width, Height(c, width));
                     Array.Fill(bottoms, top + bounds[i].Height + Gap);
                 }
                 else
                 {
                     int col = Array.IndexOf(bottoms, bottoms.Min());
-                    bounds[i] = new Rectangle(origin.X + col * (colWidth + Gap), origin.Y + bottoms[col], colWidth, Height(c, colWidth));
+                    bounds[i] = new Rectangle(left + col * (colWidth + Gap), origin.Y + bottoms[col], colWidth, Height(c, colWidth));
                     bottoms[col] += bounds[i].Height + Gap;
                 }
             }
-            int extra = ClientSize.Height - (bottoms.Max() - Gap), g = Grow is { Visible: true } ? cards.IndexOf(Grow) : -1;
+            int extra = ClientSize.Height - Padding.Bottom - (bottoms.Max() - Gap), g = Grow is { Visible: true } ? cards.IndexOf(Grow) : -1;
             for (int i = 0; i < cards.Count; i++)
             {
                 if (g >= 0 && extra > 0 && i == g)
@@ -386,7 +396,7 @@ public sealed class HourBars : Control
 /// <summary>Navigation latérale : logo, sections avec icône, et état en bas. Pause et Mode Jeu sont dans la barre d'en-tête (<see cref="PauseButton"/>, <see cref="GameButton"/>).</summary>
 public sealed class NavBar : Control
 {
-    const int ItemHeight = 38, ItemTop = 76, Side = 10;
+    const int ItemHeight = 44, ItemTop = 76, Side = 10;
     readonly List<(string Glyph, string Text)> items = new();
     readonly ModernButton pause = new(Tr("Mettre en pause", "Pause"));
     readonly ModernButton game = new(Tr("Mode Jeu", "Game Mode"));
@@ -578,7 +588,7 @@ public sealed class NavBar : Control
             if (i == selected || i == hover)
             {
                 using var path = Ui.Rounded(r, 6);
-                using var back = new SolidBrush(i == selected ? p.Surface2 : Color.FromArgb(120, p.Hover));
+                using var back = new SolidBrush(i == selected ? p.Surface : p.Hover);
                 g.FillPath(back, path);
             }
             if (i == selected)
@@ -613,15 +623,15 @@ public sealed class NavBar : Control
 /// <summary>Bandeau « action faite — Annuler » qui disparaît seul après quelques secondes.</summary>
 public sealed class UndoBanner : Panel
 {
-    readonly Label text = new() { AutoSize = true, Margin = new Padding(0, 8, 12, 0) };
-    readonly ModernButton undo = new(Tr("Annuler", "Undo")) { Height = 30 };
+    readonly Label text = new() { AutoSize = true, Margin = new Padding(0, 12, 12, 0) }; // centré sur le bouton de 44 px
+    readonly ModernButton undo = new(Tr("Annuler", "Undo"));
     readonly System.Windows.Forms.Timer timer = new() { Interval = 8000 };
     Action? onUndo;
 
     public UndoBanner()
     {
         Dock = DockStyle.Bottom;
-        Height = 46;
+        Height = 52; // 8 px de marge au-dessus, puis le bouton de 44 px
         Visible = false;
         Padding = new Padding(0, 8, 0, 0);
         var row = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
@@ -742,7 +752,7 @@ public sealed class StatGrid : Control
 public sealed class TopList : Control
 {
     IReadOnlyList<(string Name, double Value, string Text)> items = Array.Empty<(string, double, string)>();
-    const int RowHeight = 46;
+    const int RowHeight = 44;
 
     public TopList()
     {
