@@ -16,6 +16,9 @@ public sealed partial class MainForm
     readonly ModernButton createRule = new(Tr("Créer une règle", "Create a rule")) { Enabled = false };
     readonly ModernButton detailsButton = new(Tr("Détails", "Details")) { Enabled = false };
     readonly UndoBanner processBanner = new();
+    readonly ModernButton columnsButton = new(Tr("Colonnes ▾", "Columns ▾"));
+    // Clés des colonnes, dans l'ordre de procList.Columns (clés dans les réglages : HiddenProcessColumns)
+    static readonly string[] ProcessColumnKeys = { "name", "pid", "cpu", "memory", "disk", "gpu", "rule", "probalance" };
     readonly Dictionary<string, Image> iconCache = new(StringComparer.OrdinalIgnoreCase);
     const int MaxCachedIcons = 500;
     readonly Image genericIcon = ScaleIcon(SystemIcons.Application);
@@ -34,6 +37,20 @@ public sealed partial class MainForm
         procList.Columns.Add(Tr("Règle", "Rule"), 120);
         procList.Columns.Add("ProBalance", 100);
         Theme.StyleList(procList, ProcessCell, col => col == sorter.Column ? (sorter.Descending ? SortOrder.Descending : SortOrder.Ascending) : SortOrder.None);
+        for (int i = 1; i < ProcessColumnKeys.Length; i++)
+            Theme.SetColumnHidden(procList, i, ProcessColumnHidden(i));
+        // Menu « Colonnes » : une case par colonne (Nom reste toujours affiché)
+        var columnsMenu = new ContextMenuStrip();
+        for (int i = 1; i < ProcessColumnKeys.Length; i++)
+        {
+            int col = i;
+            var item = new ToolStripMenuItem(procList.Columns[i].Text) { CheckOnClick = true, Checked = !ProcessColumnHidden(i) };
+            item.Click += (_, _) => SetProcessColumnHidden(col, !item.Checked);
+            columnsMenu.Items.Add(item);
+        }
+        Theme.ApplyTo(columnsMenu);
+        columnsButton.Click += (_, _) => columnsMenu.Show(columnsButton, new Point(0, columnsButton.Height));
+        tips.SetToolTip(columnsButton, Tr("Choisir les colonnes affichées. Le choix est gardé d'une session à l'autre.", "Choose the columns shown. The choice is kept between sessions."));
         procList.ColumnClick += (_, e) =>
         {
             if (sorter.Column == e.Column)
@@ -95,9 +112,9 @@ public sealed partial class MainForm
         }
         body.Controls.Add(processBanner);
 
-        return MakePage(Tr("Processus", "Processes"), Tr("Triés par usage du processeur. Double-cliquez sur un processus pour créer une règle.",
-            "Sorted by CPU usage. Double-click a process to create a rule."),
-            body, search);
+        return MakePage(Tr("Processus", "Processes"), Tr("Processus en cours, triés par usage du processeur. Double-cliquez sur un processus pour lui créer une règle, clic droit pour plus d'actions.",
+            "Running processes, sorted by CPU usage. Double-click a process to create a rule for it, right-click for more actions."),
+            body, search, columnsButton);
     }
 
     // ---------- Panneau de droite : activité et actions du processus (ou du programme) sélectionné ----------
@@ -275,7 +292,25 @@ public sealed partial class MainForm
         return menu;
     }
 
-    ProcItem? SelectedItem => procList.SelectedItems.Count == 1 ? procList.SelectedItems[0].Tag as ProcItem : null;
+    bool ProcessColumnHidden(int col) =>
+        settings.HiddenProcessColumns.Any(k => string.Equals(k, ProcessColumnKeys[col], StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Affiche ou masque une colonne de la liste des processus, et garde le choix dans les réglages.</summary>
+    void SetProcessColumnHidden(int col, bool hidden)
+    {
+        settings.HiddenProcessColumns.RemoveAll(k => string.Equals(k, ProcessColumnKeys[col], StringComparison.OrdinalIgnoreCase));
+        if (hidden)
+            settings.HiddenProcessColumns.Add(ProcessColumnKeys[col]);
+        Theme.SetColumnHidden(procList, col, hidden);
+        // Une colonne masquée ne doit pas rester le critère de tri : retour au processeur
+        if (hidden && sorter.Column == col)
+            (sorter.Column, sorter.Descending) = (2, true);
+        procList.Sort();
+        Theme.InvalidateHeader(procList);
+        SaveSettings();
+    }
+
+    ProcItem? SelectedItem =>procList.SelectedItems.Count == 1 ? procList.SelectedItems[0].Tag as ProcItem : null;
 
     /// <summary>Processus sélectionné ; null sur la ligne d'un programme à plusieurs processus.</summary>
     ProcessRow? SelectedProcess => SelectedItem is { Count: 0 } item ? item.Row : null;

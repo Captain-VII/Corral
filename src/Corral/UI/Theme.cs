@@ -209,28 +209,35 @@ public static class Theme
         // Les largeurs initiales servent de proportions : les colonnes remplissent toujours la largeur
         // disponible (pas de défilement horizontal, pas de zone d'en-tête vide). On ne recalcule que si
         // la largeur change, pour respecter une colonne redimensionnée à la main.
-        int[]? weights = null;
+        // Colonnes masquées (SetColumnHidden) : largeur 0, hors des proportions. Refit si la forme change.
         int fittedWidth = -1;
+        string fittedShape = "";
         bool fitting = false;
         void Fit()
         {
             if (fitting || lv.Columns.Count == 0 || !lv.IsHandleCreated)
                 return;
             int client = lv.ClientSize.Width;
-            if (client <= 0 || client == fittedWidth)
+            var cols = lv.Columns.Cast<ColumnHeader>().ToList();
+            string shape = string.Concat(cols.Select(c => StateOf(c).Hidden ? '0' : '1'));
+            if (client <= 0 || (client == fittedWidth && shape == fittedShape))
                 return;
             fitting = true;
             try
             {
-                weights ??= lv.Columns.Cast<ColumnHeader>().Select(c => c.Width).ToArray();
-                int total = weights.Sum(), used = 0;
-                for (int i = 0; i < lv.Columns.Count; i++)
+                var visible = cols.Where(c => !StateOf(c).Hidden).ToList();
+                int total = Math.Max(1, visible.Sum(c => StateOf(c).Weight)), used = 0;
+                foreach (var c in cols.Where(c => StateOf(c).Hidden))
+                    c.Width = 0;
+                for (int k = 0; k < visible.Count; k++)
                 {
-                    int w = i == lv.Columns.Count - 1 ? client - used : Math.Max(50, client * weights[i] / total);
-                    lv.Columns[i].Width = Math.Max(50, w);
-                    used += lv.Columns[i].Width;
+                    var c = visible[k];
+                    int w = k == visible.Count - 1 ? client - used : Math.Max(50, client * StateOf(c).Weight / total);
+                    c.Width = Math.Max(50, w);
+                    used += c.Width;
                 }
                 fittedWidth = client;
+                fittedShape = shape;
             }
             finally
             {
@@ -303,6 +310,26 @@ public static class Theme
         if (lv.Tag is Action fit)
             fit();
     }
+
+    /// <summary>
+    /// Masque ou affiche une colonne sans la retirer : les sous-éléments gardent leur index. Une colonne masquée
+    /// a une largeur de 0 ; les autres se partagent la largeur. Appelable avant ou après StyleList.
+    /// </summary>
+    public static void SetColumnHidden(ListView lv, int index, bool hidden)
+    {
+        StateOf(lv.Columns[index]).Hidden = hidden;
+        FitColumns(lv);
+    }
+
+    /// <summary>Proportion (largeur de départ) et masquage d'une colonne, gardés dans son Tag.</summary>
+    sealed class ColumnState
+    {
+        public int Weight;
+        public bool Hidden;
+    }
+
+    static ColumnState StateOf(ColumnHeader c) =>
+        c.Tag as ColumnState ?? (ColumnState)(c.Tag = new ColumnState { Weight = Math.Max(1, c.Width) });
 
     static void WhenHandle(Control c, Action action)
     {
