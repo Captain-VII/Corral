@@ -117,18 +117,10 @@ public sealed partial class MainForm
         languageRow.Controls.Add(restart);
         languageRow.Controls.Add(language);
 
-        // Réglages experts (rarement touchés) : derrière l'interrupteur « Avancé »
-        Control Expert(Control row)
-        {
-            row.Visible = false;
-            advancedRows.Add(row);
-            return row;
-        }
-
         var stack = new CardStack();
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Thème", "Theme"), Tr("« Système » suit le mode clair ou sombre de Windows.", "“System” follows Windows' light or dark mode."), themeChoice),
-            SettingRow(Tr("Langue", "Language"), Tr("« Automatique » suit la langue de Windows si Corral la connaît, sinon l'anglais.", "“Automatic” follows the Windows language if Corral knows it, otherwise English."), languageRow),
+            SettingRow(Tr("Langue", "Language"), Tr("« Automatique » suit la langue de Windows, sinon l'anglais.", "“Automatic” follows the Windows language, otherwise English."), languageRow),
             SettingRow(Tr("Charge du processeur dans l'icône", "CPU load in the tray icon"),
                 Tr("L'icône près de l'horloge affiche le pourcentage du processeur : vert, orange au-delà de 60 %, rouge au-delà de 85 %.", "The icon near the clock shows the CPU percentage: green, orange above 60 %, red above 85 %."), trayCpuSwitch),
             SettingRow(Tr("Mini-fenêtre toujours visible", "Always-on-top mini window"),
@@ -136,13 +128,13 @@ public sealed partial class MainForm
                     "Small window above everything, even a windowed game, with CPU and memory. Drag it with the mouse, right-click to hide it."), overlaySwitch)), Tr("Apparence", "Appearance")));
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Lancer Corral à l'ouverture de session", "Start Corral when I sign in"), Tr("Démarre réduit dans la zone de notification, avec les droits administrateur.", "Starts minimized in the notification area, with administrator rights."), autoStart),
-            Expert(SettingRow(Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"), Tr("Pour le retrouver avec la recherche Windows. Le raccourci suit l'exe s'il est déplacé.", "To find it with Windows search. The shortcut follows the exe if it is moved."), startMenu))), Tr("Démarrage", "Startup")));
+            SettingRow(Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"), Tr("Pour le retrouver avec la recherche Windows. Le raccourci suit l'exe s'il est déplacé.", "To find it with Windows search. The shortcut follows the exe if it is moved."), startMenu)), Tr("Démarrage", "Startup")));
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Rechercher les mises à jour automatiquement", "Check for updates automatically"), Tr("Au démarrage, puis toutes les 6 heures.", "At startup, then every 6 hours."), updates),
             SettingRow($"Version {Updater.CurrentVersion.ToString(3)}",
                 Updater.IsSupported ? Tr("Mises à jour publiées sur GitHub.", "Updates published on GitHub.") : Tr($"Mises à jour indisponibles : {Updater.UnsupportedReason}.", $"Updates unavailable: {Updater.UnsupportedReason}."), check)), Tr("Mises à jour", "Updates")));
         stack.Controls.Add(new Card(Rows(
-            Expert(SettingRow(Tr("Message d'accueil", "Welcome message"), Tr("Les trois choses à savoir pour bien démarrer.", "The three things to know to get started."), showWelcome)),
+            SettingRow(Tr("Message d'accueil", "Welcome message"), Tr("Les trois choses à savoir pour bien démarrer.", "The three things to know to get started."), showWelcome),
             SettingRow(Tr("Un bug, une idée ?", "A bug, an idea?"), Tr("Ouvre la page de signalement sur GitHub, avec votre version de Corral et de Windows déjà remplies.", "Opens the report page on GitHub, with your Corral and Windows versions already filled in."), report),
             shortcuts), Tr("Aide", "Help")));
         stack.Controls.Add(new Card(Rows(
@@ -197,7 +189,7 @@ public sealed partial class MainForm
         body.Controls.Add(stack);
         body.Controls.Add(sections);
         optionSections = (cards, Show);
-        return MakePage("Options", Tr("Apparence, démarrage, mises à jour et aide.", "Appearance, startup, updates and help."), body);
+        return MakePage(Tr("Réglages", "Settings"), Tr("Apparence, démarrage, mises à jour et aide.", "Appearance, startup, updates and help."), body);
     }
 
     (List<Card> Cards, Action<Card> Show) optionSections;

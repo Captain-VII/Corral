@@ -23,12 +23,12 @@ public sealed partial class MainForm
 
     Control BuildRulesPage()
     {
-        ruleList.Columns.Add(Tr("Processus", "Process"), 170);
-        ruleList.Columns.Add(Tr("En cours", "Running"), 80, HorizontalAlignment.Right);
-        ruleList.Columns.Add(Tr("État", "Status"), 90);
-        ruleList.Columns.Add(Tr("Priorité", "Priority"), 170);
+        ruleList.Columns.Add(Tr("Processus", "Process"), 150);
+        ruleList.Columns.Add(Tr("En cours", "Running"), 130, HorizontalAlignment.Right);
+        ruleList.Columns.Add(Tr("État", "Status"), 130);
+        ruleList.Columns.Add(Tr("Priorité", "Priority"), 230);
         ruleList.Columns.Add(Tr("Cœurs", "Cores"), 110);
-        ruleList.Columns.Add(Tr("Autres réglages", "Other settings"), 300);
+        ruleList.Columns.Add(Tr("Autres réglages", "Other settings"), 170);
         Theme.StyleList(ruleList, (item, col) => col == 2
             ? new Theme.CellStyle(Text: item.SubItems[2].Text == "Inactive" ? "○ Inactive" : "● Active",
                 Fore: item.SubItems[2].Text == "Inactive" ? Theme.Current.Muted : Theme.Current.Accent)

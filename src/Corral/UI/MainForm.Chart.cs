@@ -131,7 +131,7 @@ public sealed partial class MainForm
         body.Controls.Add(overviewGrid);
         ShowOverview(settings.Window.ChartOverview);
 
-        return MakePage(Tr("Graphique", "Charts"), Tr("Processeur, mémoire, carte graphique, disques et réseau. Choisissez une mesure pour son détail ; survolez une courbe pour lire une valeur.",
+        return MakePage(Tr("Performances", "Performance"),Tr("Processeur, mémoire, carte graphique, disques et réseau. Choisissez une mesure pour son détail ; survolez une courbe pour lire une valeur.",
             "CPU, memory, GPU, disks and network. Pick a measure for its details; hover a curve to read a value."),
             body, ranges.Append(overviewButton).ToArray());
     }
@@ -247,20 +247,21 @@ public sealed partial class MainForm
             overviewTop.Parent?.PerformLayout(); // la carte prend la hauteur de la liste
             return; // détail non lu : ses compteurs coûtent
         }
+        var series = new List<(DateTime Time, double Value)>[gauges.Length];
         for (int i = 0; i < gauges.Length; i++)
         {
             gauges[i].Range = chart.Range;
-            gauges[i].SetData(HistoryOf((Gauge)i).Since(from));
+            gauges[i].SetData(series[i] = HistoryOf((Gauge)i).Since(from));
         }
         gauges[(int)Gauge.Memory].Caption = snap.MemoryTotal > 0 ? $"{FormatBytes(snap.MemoryUsed)} / {FormatBytes(snap.MemoryTotal)}" : null;
         gauges[(int)Gauge.Disk].Caption = s == null ? null : Tr($"L {Units.Rate(s.DiskRead)}   É {Units.Rate(s.DiskWrite)}", $"R {Units.Rate(s.DiskRead)}   W {Units.Rate(s.DiskWrite)}");
         gauges[(int)Gauge.Network].Caption = s == null ? null : $"↓ {Units.Rate(s.NetReceived)}   ↑ {Units.Rate(s.NetSent)}";
-        RefreshDetail(snap, s, systemSampler.ReadDetails(), SystemSampler.ReadPerformance(), from);
+        RefreshDetail(snap, s, systemSampler.ReadDetails(), SystemSampler.ReadPerformance(), from, series[(int)gauge]);
         chart.Invalidate();
         detail.PerformLayout();
     }
 
-    void RefreshDetail(EngineSnapshot snap, SystemSampler.Sample? s, SystemSampler.Details? d, SystemSampler.Performance? perf, DateTime from)
+    void RefreshDetail(EngineSnapshot snap, SystemSampler.Sample? s, SystemSampler.Details? d, SystemSampler.Performance? perf, DateTime from, List<(DateTime Time, double Value)> selected)
     {
         const string None = "—";
         string Bytes(long? b) => b is { } v ? FormatBytes(v) : None;
@@ -338,7 +339,7 @@ public sealed partial class MainForm
             }
         }
         statGrid.SetItems(tiles);
-        summaryGrid.SetItems(Summarize(HistoryOf(gauge).Since(from), chart.Format));
+        summaryGrid.SetItems(Summarize(selected, chart.Format));
         breakdown.SetItems(rows);
         RefreshTop(from);
     }
