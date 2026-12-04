@@ -224,12 +224,23 @@ public sealed class ServiceHost : IDisposable
         return true;
     }
 
+    /// <summary>Texte pour l'utilisateur quand le fichier des règles était illisible (le service n'a pas de fenêtre pour le dire).</summary>
+    string UnreadableText(bool replaced)
+    {
+        var state = replaced ? Tr("L'ancien fichier de règles était illisible.", "The old rules file was unreadable.")
+            : store.FromBackup ? Tr("Le fichier des règles est illisible : vos règles ont été reprises de la dernière sauvegarde.", "The rules file is unreadable: your rules were restored from the last backup.")
+            : Tr("Le fichier des règles est illisible : réglages par défaut utilisés, le fichier n'est pas touché tant que vous ne modifiez rien.", "The rules file is unreadable: default settings are used and the file is left alone until you change something.");
+        return store.CopyPath == null ? state : state + Tr(" Copie gardée ici : ", " Copy kept here: ") + store.CopyPath;
+    }
+
     void OnConnected(PipeClient client)
     {
         if (Updating && client.SessionId > 0)
             AddToRelaunch(client.SessionId); // interface ouverte pendant la mise à jour : le nouveau service la relancera
         lock (sync)
             client.Send(new PipeMessage { Type = MessageType.Welcome, Updating = Updating, StandardUser = Restricted(client), Settings = settings, Flag = fresh, Text = Updater.CurrentVersion.ToString(3), Log = Log.Recent().TakeLast(200).ToArray() });
+        if (store.Unreadable)
+            client.Send(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = UnreadableText(replaced: false) });
     }
 
     void OnReceived(PipeClient client, PipeMessage m)
@@ -310,13 +321,12 @@ public sealed class ServiceHost : IDisposable
             }
             try
             {
-                store.ConfirmUserEdit(); // l'utilisateur a modifié ses réglages : le fichier illisible peut être remplacé
+                if (apply)
+                    store.ConfirmUserEdit(); // seul un vrai changement de réglages permet de remplacer le fichier illisible (pas la position d'une fenêtre)
                 var replaced = store.Unreadable;
                 store.Save(incoming);
                 if (replaced && !store.Unreadable)
-                    server.Broadcast(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = store.CopyPath != null
-                        ? Tr($"L'ancien fichier de règles était illisible. Une copie est gardée ici : {store.CopyPath}", $"The old rules file was unreadable. A copy is kept here: {store.CopyPath}")
-                        : Tr("L'ancien fichier de règles était illisible.", "The old rules file was unreadable.") });
+                    server.Broadcast(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = UnreadableText(replaced: true) });
             }
             catch (Exception ex)
             {

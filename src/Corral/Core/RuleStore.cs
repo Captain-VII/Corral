@@ -46,7 +46,15 @@ public sealed class RuleStore : ISettingsStore
 
         Unreadable = true;
         var copy = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-        try { File.Copy(FilePath, copy, overwrite: true); CopyPath = copy; }
+        try
+        {
+            // Une copie identique existe déjà (démarrages précédents) : on la réutilise au lieu d'en ajouter une
+            var same = Directory.GetFiles(ConfigDirectory, Path.GetFileName(FilePath) + ".*.bak")
+                .FirstOrDefault(f => new FileInfo(f).Length == new FileInfo(FilePath).Length && File.ReadAllBytes(f).AsSpan().SequenceEqual(File.ReadAllBytes(FilePath)));
+            if (same == null)
+                File.Copy(FilePath, copy, overwrite: true);
+            CopyPath = same ?? copy;
+        }
         catch (Exception ex) { copyFailed = true; Log.Error("Copie du fichier illisible impossible", ex); }
 
         if (File.Exists(BackupPath) && TryRead(BackupPath, retry: false) is { } fromBak)
@@ -89,12 +97,14 @@ public sealed class RuleStore : ISettingsStore
     /// <summary>Écriture atomique (fichier temporaire puis remplacement). Sans effet tant que le fichier illisible est protégé.</summary>
     public void Save(Settings settings)
     {
-        // Sans copie du fichier illisible (verrou, disque), l'écraser perdrait peut-être des règles saines
-        if (writeBlocked || copyFailed)
+        if (writeBlocked)
         {
             Log.Info("Enregistrement ignoré : le fichier de configuration illisible n'est pas écrasé");
             return;
         }
+        if (copyFailed)
+            throw new IOException(Tr("Le fichier des règles est illisible et n'a pas pu être copié : il n'est pas remplacé pour ne rien perdre. Fermez le programme qui le verrouille puis relancez Corral.",
+                "The rules file is unreadable and could not be copied: it is not replaced so nothing is lost. Close the program locking it, then restart Corral."));
         Directory.CreateDirectory(ConfigDirectory);
         // Dernière version lisible gardée en .bak, seulement si le fichier actuel se lit à l'instant (sinon il écraserait une bonne sauvegarde)
         if (File.Exists(FilePath) && TryRead(FilePath, retry: false) != null)

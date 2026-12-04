@@ -168,7 +168,7 @@ public class RuleStoreTests : IDisposable
         Assert.Null(store.CopyPath);
 
         store.ConfirmUserEdit();
-        store.Save(new Settings());
+        Assert.Throws<IOException>(() => store.Save(new Settings())); // erreur claire, rien n'est écrasé
         Assert.Equal(json, File.ReadAllText(path));
     }
 
@@ -186,6 +186,21 @@ public class RuleStoreTests : IDisposable
         store.Save(new Settings());
         var bak = System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(path + ".bak"), RuleStore.Options)!;
         Assert.Equal("bak.exe", bak.Rules.Single().Pattern);
+    }
+
+    [Fact]
+    public void RepeatedStartsKeepOneCopyOfSameUnreadableFile()
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "config.json");
+        File.WriteAllText(path, "{ pas du json");
+        var first = new RuleStore(path);
+        first.Load();
+        Thread.Sleep(1100); // horodatage différent
+        var second = new RuleStore(path);
+        second.Load();
+        Assert.Single(Directory.GetFiles(dir, "config.json.*.bak"));
+        Assert.Equal(first.CopyPath, second.CopyPath);
     }
 
     [Fact]
