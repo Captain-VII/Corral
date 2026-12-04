@@ -1,5 +1,6 @@
 {
   "\n\nPour ne plus le déclencher automatiquement, désactivez l'option dans la page Mode Jeu.": "\n\nPour ne plus le déclencher automatiquement, désactivez l'option dans la page Mode Jeu.",
+  "\n\nUne copie du fichier illisible est gardée ici :\n": "\n\nUne copie du fichier illisible est gardée ici :\n",
   "  Mode Jeu": "  Mode Jeu",
   "  Règles : {c.Rules.Count}": "  Règles : {c.Rules.Count}",
   " (abaissée)": " (abaissée)",
@@ -151,6 +152,7 @@
   "Copier les règles actuelles dans le nouveau profil ?\n\nNon : il commence vide.": "Copier les règles actuelles dans le nouveau profil ?\n\nNon : il commence vide.",
   "Copié ✓": "Copié ✓",
   "Corral - erreur": "Corral - erreur",
+  "Corral - règles illisibles": "Corral - règles illisibles",
   "Corral : {string.Join(\", \", names.Take(3))} en cours": "Corral : {string.Join(\", \", names.Take(3))} en cours",
   "Corral a besoin des droits administrateur pour agir sur les processus.": "Corral a besoin des droits administrateur pour agir sur les processus.",
   "Corral a repris.": "Corral a repris.",
@@ -312,6 +314,8 @@
   "Le bloc de cœurs n° {i + 1} ({BitOperations.PopCount((ulong)L3Caches[i].Mask)} threads, {L3Caches[i].SizeBytes / (1024 * 1024)} Mo de cache).": "Le bloc de cœurs n° {i + 1} ({BitOperations.PopCount((ulong)L3Caches[i].Mask)} threads, {L3Caches[i].SizeBytes / (1024 * 1024)} Mo de cache).",
   "Le choix de carte graphique n'est pas modifié.": "Le choix de carte graphique n'est pas modifié.",
   "Le fermer": "Le fermer",
+  "Le fichier des règles est illisible. Corral démarre avec les réglages par défaut et ne touchera pas à votre fichier tant que vous ne modifiez rien.": "Le fichier des règles est illisible. Corral démarre avec les réglages par défaut et ne touchera pas à votre fichier tant que vous ne modifiez rien.",
+  "Le fichier des règles est illisible. Vos règles ont été reprises de la dernière sauvegarde.": "Le fichier des règles est illisible. Vos règles ont été reprises de la dernière sauvegarde.",
   "Le fichier téléchargé est une version {version.ToString(3)}, pas plus récente que celle installée": "Le fichier téléchargé est une version {version.ToString(3)}, pas plus récente que celle installée",
   "Le fichier téléchargé n'est pas un exécutable": "Le fichier téléchargé n'est pas un exécutable",
   "Le journal complet est enregistré dans corral.log": "Le journal complet est enregistré dans corral.log",

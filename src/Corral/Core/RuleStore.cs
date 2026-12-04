@@ -18,34 +18,90 @@ public sealed class RuleStore : ISettingsStore
     public string FilePath { get; }
     public string ConfigDirectory => Path.GetDirectoryName(FilePath)!;
 
-    /// <summary>Charge la config. Fichier absent → défaut ; fichier corrompu → copie .bak puis défaut.</summary>
+    const int ReadAttempts = 5;
+    const int ReadDelayMs = 200;
+    string BackupPath => FilePath + ".bak";
+    bool writeBlocked;
+    bool mainSuspect;
+
+    /// <summary>Le fichier existait mais n'a pas pu être lu (même après plusieurs essais).</summary>
+    public bool Unreadable { get; private set; }
+    /// <summary>Les règles viennent de la sauvegarde .bak parce que le fichier principal était illisible.</summary>
+    public bool FromBackup { get; private set; }
+    /// <summary>Copie horodatée du fichier illisible (nulle si la copie a échoué ou si le fichier se lit).</summary>
+    public string? CopyPath { get; private set; }
+
+    /// <summary>
+    /// Charge la config. Fichier absent → défaut (normal). Fichier illisible ou verrouillé → nouveaux essais,
+    /// puis sauvegarde .bak, puis défaut SANS écriture par-dessus l'original tant que l'utilisateur n'a rien modifié.
+    /// </summary>
     public Settings Load()
     {
+        Unreadable = FromBackup = writeBlocked = mainSuspect = false;
+        CopyPath = null;
         if (!File.Exists(FilePath))
             return new Settings();
-        try
-        {
-            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Options)
-                    ?? throw new JsonException("fichier vide");
-            s.Normalize();
+        if (TryRead(FilePath, retry: true) is { } s)
             return s;
-        }
-        catch (Exception ex)
+
+        Unreadable = mainSuspect = true;
+        var copy = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+        try { File.Copy(FilePath, copy, overwrite: true); CopyPath = copy; }
+        catch (Exception ex) { Log.Error("Copie du fichier illisible impossible", ex); }
+
+        if (File.Exists(BackupPath) && TryRead(BackupPath, retry: false) is { } fromBak)
         {
-            var bak = $"{FilePath}.{DateTime.Now:yyyyMMdd-HHmmss}.bak";
-            try { File.Copy(FilePath, bak, overwrite: true); } catch { }
-            Log.Error($"Configuration illisible, copie dans {bak}, configuration par défaut utilisée", ex);
-            return new Settings();
+            FromBackup = true;
+            Log.Error($"Configuration illisible, règles reprises de {BackupPath} (copie : {CopyPath})");
+            return fromBak;
+        }
+        writeBlocked = true;
+        Log.Error($"Configuration illisible, configuration par défaut utilisée sans écraser le fichier (copie : {CopyPath})");
+        return new Settings();
+    }
+
+    Settings? TryRead(string path, bool retry)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options)
+                        ?? throw new JsonException("fichier vide");
+                s.Normalize();
+                return s;
+            }
+            catch (IOException) when (retry && attempt < ReadAttempts)
+            {
+                Thread.Sleep(ReadDelayMs); // verrou passager (antivirus, indexeur)
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Lecture de {path} impossible", ex);
+                return null;
+            }
         }
     }
 
-    /// <summary>Écriture atomique (fichier temporaire puis remplacement).</summary>
+    /// <summary>L'utilisateur a modifié ses réglages : on peut désormais remplacer le fichier illisible (sa copie est gardée).</summary>
+    public void ConfirmUserEdit() => writeBlocked = false;
+
+    /// <summary>Écriture atomique (fichier temporaire puis remplacement). Sans effet tant que le fichier illisible est protégé.</summary>
     public void Save(Settings settings)
     {
+        if (writeBlocked)
+        {
+            Log.Info("Enregistrement ignoré : le fichier de configuration illisible n'est pas écrasé");
+            return;
+        }
         Directory.CreateDirectory(ConfigDirectory);
+        // Dernière version lisible gardée en .bak (pas si le fichier actuel est suspect : il écraserait une bonne sauvegarde)
+        if (!mainSuspect && File.Exists(FilePath))
+            try { File.Copy(FilePath, BackupPath, overwrite: true); } catch (Exception ex) { Log.Error("Sauvegarde .bak impossible", ex); }
         var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
         File.Move(tmp, FilePath, overwrite: true);
+        mainSuspect = false;
     }
 
     sealed class RulesFile

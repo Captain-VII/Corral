@@ -100,6 +100,7 @@ static class Program
         {
             // Premier démarrage du service : il reprend la configuration de l'exe portable
             settings = localStore.Load();
+            WarnIfUnreadable(localStore);
             Policies.Apply(settings, Policies.Current);
             remote.UpdateSettings(settings);
             Log.Info(Tr("Configuration de l'exe portable transmise au service", "Portable exe settings handed over to the service"));
@@ -129,6 +130,7 @@ static class Program
         PowerPlanManager.RecoverFromCrash(powerApi, powerStateFile);
 
         var settings = PrepareSettings(store, Policies.Current, Policies.Current.LoadFleet(store.ConfigDirectory));
+        WarnIfUnreadable(store);
         Lang.Set(settings.Language);
         UI.Theme.Set(settings.Theme);
 
@@ -179,6 +181,21 @@ static class Program
             try { store.Save(settings); } catch (Exception ex) { Log.Error("Enregistrement de la configuration", ex); }
         }
         return settings;
+    }
+
+    /// <summary>Prévient l'utilisateur (une fois, au démarrage) quand le fichier des règles n'a pas pu être lu.</summary>
+    static void WarnIfUnreadable(RuleStore store)
+    {
+        if (!store.Unreadable)
+            return;
+        var copy = store.CopyPath != null
+            ? Tr("\n\nUne copie du fichier illisible est gardée ici :\n", "\n\nA copy of the unreadable file is kept here:\n") + store.CopyPath
+            : "";
+        var text = store.FromBackup
+            ? Tr("Le fichier des règles est illisible. Vos règles ont été reprises de la dernière sauvegarde.", "The rules file is unreadable. Your rules were restored from the last backup.")
+            : Tr("Le fichier des règles est illisible. Corral démarre avec les réglages par défaut et ne touchera pas à votre fichier tant que vous ne modifiez rien.",
+                 "The rules file is unreadable. Corral starts with default settings and will not touch your file until you change something.");
+        MessageBox.Show(text + copy, Tr("Corral - règles illisibles", "Corral - unreadable rules"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     static bool IsAdministrator()

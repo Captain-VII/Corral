@@ -1,5 +1,6 @@
 {
   "\n\nPour ne plus le déclencher automatiquement, désactivez l'option dans la page Mode Jeu.": "\n\nTo stop triggering it automatically, turn off the option on the Game Mode page.",
+  "\n\nUne copie du fichier illisible est gardée ici :\n": "\n\nA copy of the unreadable file is kept here:\n",
   "  Mode Jeu": "  Game Mode",
   "  Règles : {c.Rules.Count}": "  Rules: {c.Rules.Count}",
   " (abaissée)": " (lowered)",
@@ -151,6 +152,7 @@
   "Copier les règles actuelles dans le nouveau profil ?\n\nNon : il commence vide.": "Copy the current rules into the new profile?\n\nNo: it starts empty.",
   "Copié ✓": "Copied ✓",
   "Corral - erreur": "Corral - error",
+  "Corral - règles illisibles": "Corral - unreadable rules",
   "Corral : {string.Join(\", \", names.Take(3))} en cours": "Corral: {string.Join(\", \", names.Take(3))} running",
   "Corral a besoin des droits administrateur pour agir sur les processus.": "Corral needs administrator rights to act on processes.",
   "Corral a repris.": "Corral resumed.",
@@ -312,6 +314,8 @@
   "Le bloc de cœurs n° {i + 1} ({BitOperations.PopCount((ulong)L3Caches[i].Mask)} threads, {L3Caches[i].SizeBytes / (1024 * 1024)} Mo de cache).": "Core block #{i + 1} ({BitOperations.PopCount((ulong)L3Caches[i].Mask)} threads, {L3Caches[i].SizeBytes / (1024 * 1024)} MB of cache).",
   "Le choix de carte graphique n'est pas modifié.": "The graphics card choice is not changed.",
   "Le fermer": "Close it",
+  "Le fichier des règles est illisible. Corral démarre avec les réglages par défaut et ne touchera pas à votre fichier tant que vous ne modifiez rien.": "The rules file is unreadable. Corral starts with default settings and will not touch your file until you change something.",
+  "Le fichier des règles est illisible. Vos règles ont été reprises de la dernière sauvegarde.": "The rules file is unreadable. Your rules were restored from the last backup.",
   "Le fichier téléchargé est une version {version.ToString(3)}, pas plus récente que celle installée": "The downloaded file is version {version.ToString(3)}, not newer than the installed one",
   "Le fichier téléchargé n'est pas un exécutable": "The downloaded file is not an executable",
   "Le journal complet est enregistré dans corral.log": "The full log is saved in corral.log",

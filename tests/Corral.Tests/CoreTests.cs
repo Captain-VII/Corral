@@ -115,14 +115,59 @@ public class RuleStoreTests : IDisposable
     }
 
     [Fact]
-    public void CorruptFileIsBackedUpAndDefaultsUsed()
+    public void CorruptFileWithoutBackupKeepsOriginalUntouched()
     {
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "config.json");
         File.WriteAllText(path, "{ pas du json");
-        var s = new RuleStore(path).Load();
-        Assert.Empty(s.Rules);
-        Assert.Single(Directory.GetFiles(dir, "config.json.*.bak"));
+        var store = new RuleStore(path);
+        Assert.Empty(store.Load().Rules);
+        Assert.True(store.Unreadable);
+        Assert.Equal("{ pas du json", File.ReadAllText(Assert.Single(Directory.GetFiles(dir, "config.json.*.bak"))));
+
+        store.Save(new Settings()); // protégé : aucune écriture
+        Assert.Equal("{ pas du json", File.ReadAllText(path));
+
+        store.ConfirmUserEdit(); // l'utilisateur a agi
+        store.Save(new Settings());
+        Assert.StartsWith("{", File.ReadAllText(path));
+        Assert.DoesNotContain("pas du json", File.ReadAllText(path));
+        Assert.Single(Directory.GetFiles(dir, "config.json.*.bak")); // la copie reste
+        Assert.False(File.Exists(path + ".bak")); // le fichier suspect n'a pas servi de sauvegarde
+    }
+
+    [Fact]
+    public void CorruptFileWithValidBackupLoadsBackup()
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "config.json");
+        var good = new Settings();
+        good.Rules.Add(new Rule { Pattern = "garde.exe" });
+        File.WriteAllText(path + ".bak", System.Text.Json.JsonSerializer.Serialize(good, RuleStore.Options));
+        File.WriteAllText(path, "{ pas du json");
+        var store = new RuleStore(path);
+        Assert.Equal("garde.exe", store.Load().Rules.Single().Pattern);
+        Assert.True(store.Unreadable);
+        Assert.True(store.FromBackup);
+        Assert.NotNull(store.CopyPath);
+    }
+
+    [Fact]
+    public void LockedFileIsRetriedUntilReleased()
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "config.json");
+        var good = new Settings();
+        good.Rules.Add(new Rule { Pattern = "verrou.exe" });
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(good, RuleStore.Options));
+        var lockStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = new Thread(() => { Thread.Sleep(350); lockStream.Dispose(); });
+        release.Start();
+        var store = new RuleStore(path);
+        Assert.Equal("verrou.exe", store.Load().Rules.Single().Pattern);
+        Assert.False(store.Unreadable);
+        release.Join();
+        Assert.Empty(Directory.GetFiles(dir, "config.json.*.bak"));
     }
 
     [Fact]

@@ -375,6 +375,7 @@ public sealed partial class MainForm : Form
 
     void SaveAndApply(int selectRule = -1)
     {
+        store.ConfirmUserEdit();
         SaveSettings();
         engine.UpdateSettings(RuleStore.Clone(settings));
         RefreshRules(selectRule);
