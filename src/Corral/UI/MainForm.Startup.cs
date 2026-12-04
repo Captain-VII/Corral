@@ -65,8 +65,8 @@ public sealed partial class MainForm
         body.Controls.Add(top);
         body.Resize += (_, _) => top.Height = summary.GetPreferredSize(new Size(body.ClientSize.Width, 0)).Height + 14;
         body.Controls.Add(startupBanner);
-        return MakePage(Tr("Démarrage", "Startup"), Tr("Programmes lancés à l'ouverture de votre session. Désactiver un programme l'empêche seulement de démarrer avec Windows : rien n'est supprimé. L'impact est estimé d'après la mémoire utilisée en ce moment (élevé au-delà de 300 Mo).",
-            "Programs launched when you sign in. Disabling a program only stops it from starting with Windows: nothing is deleted. Impact is estimated from the memory used right now (high above 300 MB)."),
+        return MakePage(Tr("Démarrage", "Startup"), Tr("Programmes lancés avec Windows. Désactiver empêche seulement le lancement : rien n'est supprimé.",
+            "Programs that start with Windows. Disabling only stops the launch: nothing is deleted."),
             body, refresh, startupOpen, startupToggle);
     }
 

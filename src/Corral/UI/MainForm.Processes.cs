@@ -95,8 +95,8 @@ public sealed partial class MainForm
         }
         body.Controls.Add(processBanner);
 
-        return MakePage(Tr("Processus", "Processes"), Tr("Processus en cours, triés par usage du processeur. Double-cliquez sur un processus pour lui créer une règle, clic droit pour plus d'actions.",
-            "Running processes, sorted by CPU usage. Double-click a process to create a rule for it, right-click for more actions."),
+        return MakePage(Tr("Processus", "Processes"), Tr("Triés par usage du processeur. Double-cliquez sur un processus pour créer une règle.",
+            "Sorted by CPU usage. Double-click a process to create a rule."),
             body, search);
     }
 
@@ -118,10 +118,13 @@ public sealed partial class MainForm
         charts.Controls.Add(procCpu, 0, 0);
         charts.Controls.Add(procMem, 1, 0);
         procCpu.Range = procMem.Range = processHistory.Keep;
-        var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
+        // Actions empilées sur toute la largeur du panneau (comme la maquette)
+        var buttons = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0) };
+        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var b in new[] { createRule, detailsButton, excludeButton })
         {
-            b.Margin = new Padding(0, 0, 8, 8);
+            b.Dock = DockStyle.Fill;
+            b.Margin = new Padding(0, 0, 0, 8);
             buttons.Controls.Add(b);
         }
         tips.SetToolTip(excludeButton, Tr("ProBalance ne l'abaissera plus, même s'il sature le processeur.", "ProBalance will no longer lower it, even if it saturates the CPU."));
@@ -129,7 +132,8 @@ public sealed partial class MainForm
         procStatsCard = new Card(procStats);
         procActions = new Card(buttons, Tr("Actions", "Actions"));
         var side = new CardStack { Dock = DockStyle.Right, Width = 380, Padding = new Padding(14, 0, 0, 0) };
-        side.Controls.AddRange(new Control[] { procActivity, procStatsCard, procActions });
+        // Ordre de la maquette : actions en haut, réglages, puis l'activité
+        side.Controls.AddRange(new Control[] { procActions, procStatsCard, procActivity });
         // Petite fenêtre : la liste garde toute la place
         side.ParentChanged += (_, _) => side.Parent!.Resize += (_, _) => side.Visible = side.Parent.Width >= 900;
         RefreshProcessPanel();
