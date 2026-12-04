@@ -28,14 +28,14 @@ public sealed partial class MainForm
 
     Control BuildProcessPage()
     {
-        procList.Columns.Add(Tr("Nom", "Name"), 200);
-        procList.Columns.Add("PID", 70, HorizontalAlignment.Right);
+        procList.Columns.Add(Tr("Nom", "Name"), 180);
+        procList.Columns.Add("PID", 64, HorizontalAlignment.Right);
         procList.Columns.Add("CPU", 80, HorizontalAlignment.Right);
-        procList.Columns.Add(Tr("Mémoire", "Memory"), 86, HorizontalAlignment.Right);
+        procList.Columns.Add(Tr("Mémoire", "Memory"), 100, HorizontalAlignment.Right);
         procList.Columns.Add(Tr("Disque", "Disk"), 96, HorizontalAlignment.Right);
         procList.Columns.Add("GPU", 60, HorizontalAlignment.Right);
-        procList.Columns.Add(Tr("Règle", "Rule"), 120);
-        procList.Columns.Add("ProBalance", 100);
+        procList.Columns.Add(Tr("Règle", "Rule"), 110);
+        procList.Columns.Add("ProBalance", 110);
         Theme.StyleList(procList, ProcessCell, col => col == sorter.Column ? (sorter.Descending ? SortOrder.Descending : SortOrder.Ascending) : SortOrder.None);
         for (int i = 1; i < ProcessColumnKeys.Length; i++)
             Theme.SetColumnHidden(procList, i, ProcessColumnHidden(i));
@@ -148,7 +148,7 @@ public sealed partial class MainForm
         procActivity = new Card(charts, "");
         procStatsCard = new Card(procStats);
         procActions = new Card(buttons, Tr("Actions", "Actions"));
-        var side = new CardStack { Dock = DockStyle.Right, Width = 380, Padding = new Padding(14, 0, 0, 0) };
+        var side = new CardStack { Dock = DockStyle.Right, Width = 360, Padding = new Padding(14, 0, 0, 0) };
         // Ordre de la maquette : actions en haut, réglages, puis l'activité
         side.Controls.AddRange(new Control[] { procActions, procStatsCard, procActivity });
         // Petite fenêtre : la liste garde toute la place
@@ -310,7 +310,7 @@ public sealed partial class MainForm
         SaveSettings();
     }
 
-    ProcItem? SelectedItem =>procList.SelectedItems.Count == 1 ? procList.SelectedItems[0].Tag as ProcItem : null;
+    ProcItem? SelectedItem => procList.SelectedItems.Count == 1 ? procList.SelectedItems[0].Tag as ProcItem : null;
 
     /// <summary>Processus sélectionné ; null sur la ligne d'un programme à plusieurs processus.</summary>
     ProcessRow? SelectedProcess => SelectedItem is { Count: 0 } item ? item.Row : null;

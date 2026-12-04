@@ -82,6 +82,7 @@ public sealed partial class MainForm : Form
         AddSection("Mode Jeu", "Mode Jeu");
         AddSection("Journal", "Journal");
         AddSection("Réglages", "Options");
+        nav.PinBottom(sections.Count - 1); // épinglé au-dessus de l'état du bas, comme dans la maquette
         nav.SelectedChanged += SelectSection;
         nav.PauseRequested += paused => PauseRequested?.Invoke(paused);
         nav.GameRequested += OnGameButton;
@@ -249,8 +250,13 @@ public sealed partial class MainForm : Form
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.Controls.Add(new Label { Text = title, Font = Ui.Title, AutoSize = true, Margin = new Padding(0) }, 0, 0);
-        // Sous les actions, sur toute la largeur : la phrase ne se tasse pas quand il y a beaucoup de boutons (Règles)
-        var hint = new Label { Text = description, AutoSize = true, Tag = Theme.HintTag, MaximumSize = new Size(560, 0), Margin = new Padding(2, 4, 0, 0) };
+        var hint = new Label { Text = description, AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(2, 4, 0, 0) };
+        // Une phrase sur une ligne ; elle ne passe sur deux que si la page est trop étroite pour elle
+        header.Resize += (_, _) =>
+        {
+            int w = header.ClientSize.Width - 2;
+            hint.MaximumSize = w > 0 && hint.PreferredSize.Width > w ? new Size(w, 0) : Size.Empty;
+        };
         header.Controls.Add(hint, 0, 1);
         header.SetColumnSpan(hint, 2);
         var bar = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Top | AnchorStyles.Right, Margin = new Padding(0, 6, 0, 0) };
