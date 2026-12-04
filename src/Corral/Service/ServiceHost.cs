@@ -214,9 +214,9 @@ public sealed class ServiceHost : IDisposable
     bool Restricted(PipeClient client) => !client.IsAdmin && !policies.AllowStandardUsers;
 
     /// <summary>Refuse une commande d'un compte standard (journalisé une fois par commande refusée).</summary>
-    bool Refuse(PipeClient client, string command)
+    bool Refuse(PipeClient client, string command, bool adminOnly = false)
     {
-        if (!Restricted(client))
+        if (!(adminOnly ? !client.IsAdmin : Restricted(client)))
             return false;
         Log.Warn(Tr($"Commande « {command} » refusée : compte standard (session {client.SessionId})",
             $"Command “{command}” refused: standard account (session {client.SessionId})"));
@@ -292,8 +292,9 @@ public sealed class ServiceHost : IDisposable
                 });
                 break;
             case MessageType.Update:
-                // Le MSI s'installe avec les droits de SYSTEM et redémarre le service : réservé aux administrateurs
-                if (Refuse(client, m.Type))
+                // Le MSI s'installe avec les droits de SYSTEM et redémarre le service : réservé aux administrateurs,
+                // même avec AllowStandardUsers (cette stratégie ne concerne que les réglages)
+                if (Refuse(client, m.Type, adminOnly: true))
                     client.Send(new PipeMessage { Type = MessageType.Result, Id = m.Id, Text = AdminOnly });
                 else
                     _ = UpdateAsync(client, m.Id);

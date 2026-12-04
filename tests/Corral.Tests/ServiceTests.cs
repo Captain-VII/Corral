@@ -249,6 +249,26 @@ public class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateStaysAdminOnlyEvenWithAllowStandardUsers()
+    {
+        WriteQuietConfig();
+        using (var host = StartHost(new PolicySet(AllowStandardUsers: true), admin: false))
+        {
+            using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+            remote.Start();
+            Assert.Contains("administr", await remote.InstallUpdateAsync() ?? "");
+            Assert.False(host.Updating);
+        }
+        // Un administrateur passe la porte : sans réseau, DisableUpdates donne un refus d'une autre nature
+        using (StartHost(new PolicySet(AllowStandardUsers: true, DisableUpdates: true), admin: true))
+        {
+            using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+            remote.Start();
+            Assert.DoesNotContain("administr", await remote.InstallUpdateAsync() ?? "");
+        }
+    }
+
+    [Fact]
     public void SessionStateIsBounded()
     {
         var wild = ServiceHost.Bound(new SessionState(-5, 1e300, true))!;
