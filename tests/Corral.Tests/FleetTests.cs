@@ -96,6 +96,7 @@ public class FleetTests : IDisposable
         Assert.True(new PolicySet().Locks("Règles", s));
         Assert.True(new PolicySet().Locks("Mode Jeu", s));
         Assert.False(new PolicySet().Locks("ProBalance", s));
+        Assert.True(new PolicySet(LockSettings: true).Locks("Refroidissement")); // verrou de stratégie
 
         config.Rules[0].Pattern = "modifié.exe";
         Assert.Equal("parc.exe", s.Rules[0].Pattern); // copie : la configuration du parc n'est pas liée aux réglages

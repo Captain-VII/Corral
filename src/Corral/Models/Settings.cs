@@ -266,6 +266,8 @@ public sealed class Settings
     /// <summary>Nom du profil dont les règles sont dans <see cref="Rules"/>.</summary>
     public string ActiveProfile { get; set; } = "";
     public List<Profile> Profiles { get; set; } = new();
+    /// <summary>Colonnes masquées de la liste des processus (pid, cpu, memory, disk, gpu, rule, probalance).</summary>
+    public List<string> HiddenProcessColumns { get; set; } = new() { "disk", "gpu" };
     /// <summary>Pages imposées par la configuration de parc (voir Core.Fleet), en lecture seule dans l'interface.</summary>
     public List<string>? Managed { get; set; }
 
@@ -304,6 +306,9 @@ public sealed class Settings
             Language = "auto";
         Overlay ??= new();
         ActiveProfile ??= "";
+        // Fichier avec « null » à la place de la liste : retour au défaut (Disque et GPU masqués)
+        HiddenProcessColumns ??= new() { "disk", "gpu" };
+        HiddenProcessColumns.RemoveAll(string.IsNullOrWhiteSpace);
         Profiles ??= new();
         Profiles.RemoveAll(p => p is null || string.IsNullOrWhiteSpace(p.Name));
         Profiles = Profiles.GroupBy(p => p.Name.Trim(), StringComparer.CurrentCultureIgnoreCase).Select(g => g.First()).ToList();

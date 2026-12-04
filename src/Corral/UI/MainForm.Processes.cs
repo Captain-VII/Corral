@@ -16,6 +16,9 @@ public sealed partial class MainForm
     readonly ModernButton createRule = new(Tr("Créer une règle", "Create a rule")) { Enabled = false };
     readonly ModernButton detailsButton = new(Tr("Détails", "Details")) { Enabled = false };
     readonly UndoBanner processBanner = new();
+    readonly ModernButton columnsButton = new(Tr("Colonnes ▾", "Columns ▾"));
+    // Clés des colonnes, dans l'ordre de procList.Columns (clés dans les réglages : HiddenProcessColumns)
+    static readonly string[] ProcessColumnKeys = { "name", "pid", "cpu", "memory", "disk", "gpu", "rule", "probalance" };
     readonly Dictionary<string, Image> iconCache = new(StringComparer.OrdinalIgnoreCase);
     const int MaxCachedIcons = 500;
     readonly Image genericIcon = ScaleIcon(SystemIcons.Application);
@@ -25,15 +28,29 @@ public sealed partial class MainForm
 
     Control BuildProcessPage()
     {
-        procList.Columns.Add(Tr("Nom", "Name"), 200);
-        procList.Columns.Add("PID", 70, HorizontalAlignment.Right);
+        procList.Columns.Add(Tr("Nom", "Name"), 180);
+        procList.Columns.Add("PID", 64, HorizontalAlignment.Right);
         procList.Columns.Add("CPU", 80, HorizontalAlignment.Right);
-        procList.Columns.Add(Tr("Mémoire", "Memory"), 86, HorizontalAlignment.Right);
+        procList.Columns.Add(Tr("Mémoire", "Memory"), 100, HorizontalAlignment.Right);
         procList.Columns.Add(Tr("Disque", "Disk"), 96, HorizontalAlignment.Right);
         procList.Columns.Add("GPU", 60, HorizontalAlignment.Right);
-        procList.Columns.Add(Tr("Règle", "Rule"), 120);
-        procList.Columns.Add("ProBalance", 100);
+        procList.Columns.Add(Tr("Règle", "Rule"), 110);
+        procList.Columns.Add("ProBalance", 110);
         Theme.StyleList(procList, ProcessCell, col => col == sorter.Column ? (sorter.Descending ? SortOrder.Descending : SortOrder.Ascending) : SortOrder.None);
+        for (int i = 1; i < ProcessColumnKeys.Length; i++)
+            Theme.SetColumnHidden(procList, i, ProcessColumnHidden(i));
+        // Menu « Colonnes » : une case par colonne (Nom reste toujours affiché)
+        var columnsMenu = new ContextMenuStrip();
+        for (int i = 1; i < ProcessColumnKeys.Length; i++)
+        {
+            int col = i;
+            var item = new ToolStripMenuItem(procList.Columns[i].Text) { CheckOnClick = true, Checked = !ProcessColumnHidden(i) };
+            item.Click += (_, _) => SetProcessColumnHidden(col, !item.Checked);
+            columnsMenu.Items.Add(item);
+        }
+        Theme.ApplyTo(columnsMenu);
+        columnsButton.Click += (_, _) => columnsMenu.Show(columnsButton, new Point(0, columnsButton.Height));
+        tips.SetToolTip(columnsButton, Tr("Choisir les colonnes affichées. Le choix est gardé d'une session à l'autre.", "Choose the columns shown. The choice is kept between sessions."));
         procList.ColumnClick += (_, e) =>
         {
             if (sorter.Column == e.Column)
@@ -97,7 +114,7 @@ public sealed partial class MainForm
 
         return MakePage(Tr("Processus", "Processes"), Tr("Processus en cours, triés par usage du processeur. Double-cliquez sur un processus pour lui créer une règle, clic droit pour plus d'actions.",
             "Running processes, sorted by CPU usage. Double-click a process to create a rule for it, right-click for more actions."),
-            body, search);
+            body, search, columnsButton);
     }
 
     // ---------- Panneau de droite : activité et actions du processus (ou du programme) sélectionné ----------
@@ -118,18 +135,22 @@ public sealed partial class MainForm
         charts.Controls.Add(procCpu, 0, 0);
         charts.Controls.Add(procMem, 1, 0);
         procCpu.Range = procMem.Range = processHistory.Keep;
-        var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
+        // Actions empilées sur toute la largeur du panneau (comme la maquette)
+        var buttons = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0) };
+        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var b in new[] { createRule, detailsButton, excludeButton })
         {
-            b.Margin = new Padding(0, 0, 8, 8);
+            b.Dock = DockStyle.Fill;
+            b.Margin = new Padding(0, 0, 0, 8);
             buttons.Controls.Add(b);
         }
         tips.SetToolTip(excludeButton, Tr("ProBalance ne l'abaissera plus, même s'il sature le processeur.", "ProBalance will no longer lower it, even if it saturates the CPU."));
         procActivity = new Card(charts, "");
         procStatsCard = new Card(procStats);
         procActions = new Card(buttons, Tr("Actions", "Actions"));
-        var side = new CardStack { Dock = DockStyle.Right, Width = 380, Padding = new Padding(14, 0, 0, 0) };
-        side.Controls.AddRange(new Control[] { procActivity, procStatsCard, procActions });
+        var side = new CardStack { Dock = DockStyle.Right, Width = 360, Padding = new Padding(14, 0, 0, 0) };
+        // Ordre de la maquette : actions en haut, réglages, puis l'activité
+        side.Controls.AddRange(new Control[] { procActions, procStatsCard, procActivity });
         // Petite fenêtre : la liste garde toute la place
         side.ParentChanged += (_, _) => side.Parent!.Resize += (_, _) => side.Visible = side.Parent.Width >= 900;
         RefreshProcessPanel();
@@ -269,6 +290,24 @@ public sealed partial class MainForm
         };
         Theme.ApplyTo(menu);
         return menu;
+    }
+
+    bool ProcessColumnHidden(int col) =>
+        settings.HiddenProcessColumns.Any(k => string.Equals(k, ProcessColumnKeys[col], StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Affiche ou masque une colonne de la liste des processus, et garde le choix dans les réglages.</summary>
+    void SetProcessColumnHidden(int col, bool hidden)
+    {
+        settings.HiddenProcessColumns.RemoveAll(k => string.Equals(k, ProcessColumnKeys[col], StringComparison.OrdinalIgnoreCase));
+        if (hidden)
+            settings.HiddenProcessColumns.Add(ProcessColumnKeys[col]);
+        Theme.SetColumnHidden(procList, col, hidden);
+        // Une colonne masquée ne doit pas rester le critère de tri : retour au processeur
+        if (hidden && sorter.Column == col)
+            (sorter.Column, sorter.Descending) = (2, true);
+        procList.Sort();
+        Theme.InvalidateHeader(procList);
+        SaveSettings();
     }
 
     ProcItem? SelectedItem => procList.SelectedItems.Count == 1 ? procList.SelectedItems[0].Tag as ProcItem : null;

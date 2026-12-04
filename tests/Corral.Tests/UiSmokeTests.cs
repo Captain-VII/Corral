@@ -48,6 +48,42 @@ public class UiSmokeTests
     static IEnumerable<Control> All(Control root) => root.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
 
     [Fact]
+    public void AdvancedSwitchShowsAndHidesExpertRows()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralAdv_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings();
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            form.Show();
+            Application.DoEvents();
+            // Une ligne des Options et deux cartes ProBalance sont rangées en Avancé
+            bool Visible(string page, string? section, Func<Control, bool> match)
+            {
+                form.ShowPage(page);
+                if (section != null)
+                    form.ShowOptionSection(section);
+                Application.DoEvents();
+                return All(form).Single(match).Visible;
+            }
+            bool StartMenuRow() => Visible("Options", "Démarrage", c => c is Label l && l.Text == Lang.Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"));
+            bool Trigger() => Visible("ProBalance", null, c => c is Card k && k.Title == Lang.Tr("Déclenchement", "Trigger") && All(k).OfType<NumericUpDown>().Any());
+            Assert.False(StartMenuRow());
+            Assert.False(Trigger());
+            form.SetAdvancedOptions(true);
+            Assert.True(StartMenuRow());
+            Assert.True(Trigger());
+            form.SetAdvancedOptions(false);
+            Assert.False(StartMenuRow());
+            Assert.False(Trigger());
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
+    [Fact]
     public void ScreenReadersGetNamesForEveryControl()
     {
         var dir = Path.Combine(Path.GetTempPath(), "CorralA11y_" + Guid.NewGuid().ToString("N"));
@@ -66,14 +102,56 @@ public class UiSmokeTests
                 .ToList();
             Assert.True(unnamed.Count == 0, "Sans nom : " + string.Join(" | ", unnamed));
 
-            // Barre de navigation : une liste d'onglets, un par page, que l'on peut ouvrir
+            // Barre de navigation : une liste d'onglets, une par section, que l'on peut ouvrir
             var nav = All(form).OfType<NavBar>().Single().AccessibilityObject;
             Assert.Equal(AccessibleRole.PageTabList, nav.Role);
             var tabs = Enumerable.Range(0, nav.GetChildCount()).Select(nav.GetChild).Where(c => c?.Role == AccessibleRole.PageTab).ToList();
-            Assert.Equal(9, tabs.Count);
+            Assert.Equal(7, tabs.Count);
             Assert.All(tabs, t => Assert.False(string.IsNullOrEmpty(t!.Name)));
-            tabs[2]!.DoDefaultAction();
-            Assert.True((tabs[2]!.State & AccessibleStates.Selected) != 0);
+            tabs[3]!.DoDefaultAction();
+            Assert.True((tabs[3]!.State & AccessibleStates.Selected) != 0);
+            Assert.Equal("Règles", form.CurrentPage);
+
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
+    [Fact]
+    public void EachSectionOpensItsPageAndHeaderCommandsStillWork()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralSections_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings { WelcomeDismissed = true };
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            form.Show();
+            Application.DoEvents();
+            var nav = All(form).OfType<NavBar>().Single();
+
+            string[] firstPages = { "Processus", "Graphique", "Refroidissement", "Règles", "Mode Jeu", "Journal", "Options" };
+            for (int i = 0; i < firstPages.Length; i++)
+            {
+                nav.Selected = i;
+                Assert.Equal(firstPages[i], form.CurrentPage);
+            }
+            // Pages dans une section : Démarrage sous Processus, ProBalance et Optimisations sous Règles
+            form.ShowPage("Démarrage");
+            Assert.Equal("Démarrage", form.CurrentPage);
+            form.ShowPage("Optimisations");
+            Assert.Equal("Optimisations", form.CurrentPage);
+            nav.Selected = 3;
+            Assert.Equal("Optimisations", form.CurrentPage); // la section garde la page courante
+            nav.Selected = 0;
+            Assert.Equal("Processus", form.CurrentPage);
+
+            // Pause de la barre d'en-tête : le bouton remonte à la fenêtre
+            bool? paused = null;
+            form.PauseRequested += p => paused = p;
+            ((Button)nav.PauseButton).PerformClick();
+            Assert.True(paused);
 
             form.CloseForReal();
             engine.Stop();

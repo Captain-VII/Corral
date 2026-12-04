@@ -10,6 +10,16 @@ public sealed partial class MainForm
     readonly ComboBox themeChoice = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
     readonly ToggleSwitch autoStart = new();
     bool updatingAutoStart;
+    readonly ToggleSwitch advancedSwitch = new(); // « Avancé » : affiche les réglages experts
+    readonly List<Control> advancedRows = new();  // masqués tant que l'interrupteur est éteint
+
+    /// <summary>Range un contrôle parmi les réglages experts : masqué tant que « Avancé » est éteint (toutes pages).</summary>
+    T Advanced<T>(T control) where T : Control
+    {
+        control.Visible = advancedSwitch.Checked;
+        advancedRows.Add(control);
+        return control;
+    }
 
     readonly Label hotkeyStatus = new() { AutoSize = true, Tag = Theme.HintTag, MaximumSize = new Size(640, 0), Margin = new Padding(0, 6, 0, 0) };
 
@@ -118,15 +128,15 @@ public sealed partial class MainForm
         var stack = new CardStack();
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Thème", "Theme"), Tr("« Système » suit le mode clair ou sombre de Windows.", "“System” follows Windows' light or dark mode."), themeChoice),
-            SettingRow(Tr("Langue", "Language"), Tr("« Automatique » suit la langue de Windows si Corral la connaît, sinon l'anglais.", "“Automatic” follows the Windows language if Corral knows it, otherwise English."), languageRow),
+            SettingRow(Tr("Langue", "Language"), Tr("« Automatique » suit la langue de Windows, sinon l'anglais.", "“Automatic” follows the Windows language, otherwise English."), languageRow),
             SettingRow(Tr("Charge du processeur dans l'icône", "CPU load in the tray icon"),
                 Tr("L'icône près de l'horloge affiche le pourcentage du processeur : vert, orange au-delà de 60 %, rouge au-delà de 85 %.", "The icon near the clock shows the CPU percentage: green, orange above 60 %, red above 85 %."), trayCpuSwitch),
             SettingRow(Tr("Mini-fenêtre toujours visible", "Always-on-top mini window"),
                 Tr("Petite fenêtre au-dessus de tout, même d'un jeu en mode fenêtré, avec le processeur et la mémoire. Déplacez-la à la souris, clic droit pour la masquer.",
-                    "Small window above everything, even a windowed game, with CPU and memory. Drag it with the mouse, right-click to hide it."), overlaySwitch)), Tr("Affichage", "Display")));
+                    "Small window above everything, even a windowed game, with CPU and memory. Drag it with the mouse, right-click to hide it."), overlaySwitch)), Tr("Apparence", "Appearance")));
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Lancer Corral à l'ouverture de session", "Start Corral when I sign in"), Tr("Démarre réduit dans la zone de notification, avec les droits administrateur.", "Starts minimized in the notification area, with administrator rights."), autoStart),
-            SettingRow(Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"), Tr("Pour le retrouver avec la recherche Windows. Le raccourci suit l'exe s'il est déplacé.", "To find it with Windows search. The shortcut follows the exe if it is moved."), startMenu)), Tr("Démarrage", "Startup")));
+            Advanced(SettingRow(Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu"), Tr("Pour le retrouver avec la recherche Windows. Le raccourci suit l'exe s'il est déplacé.", "To find it with Windows search. The shortcut follows the exe if it is moved."), startMenu))), Tr("Démarrage", "Startup")));
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Rechercher les mises à jour automatiquement", "Check for updates automatically"), Tr("Au démarrage, puis toutes les 6 heures.", "At startup, then every 6 hours."), updates),
             SettingRow($"Version {Updater.CurrentVersion.ToString(3)}",
@@ -139,7 +149,7 @@ public sealed partial class MainForm
             SettingRow(Tr("Mode Jeu", "Game Mode"), Tr("Activer ou désactiver le Mode Jeu.", "Turn Game Mode on or off."), HotkeyField(h => h.GameMode, (h, v) => h.GameMode = v)),
             SettingRow("Pause", Tr("Suspendre ou reprendre toutes les règles et ProBalance.", "Suspend or resume all rules and ProBalance."), HotkeyField(h => h.Pause, (h, v) => h.Pause = v)),
             SettingRow(Tr("Afficher Corral", "Show Corral"), Tr("Ouvrir la fenêtre de Corral.", "Open the Corral window."), HotkeyField(h => h.ShowWindow, (h, v) => h.ShowWindow = v)),
-            hotkeyStatus), Tr("Raccourcis clavier globaux", "Global keyboard shortcuts")));
+            hotkeyStatus), Tr("Raccourcis", "Shortcuts")));
         SetHotkeyStatus(Array.Empty<string>()); // corrigé par l'icône de notification après l'enregistrement réel
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Configuration et journal", "Settings and log"), store.ConfigDirectory, openFolder),
@@ -166,13 +176,28 @@ public sealed partial class MainForm
         foreach (var (c, b) in cards.Zip(buttons))
             b.Click += (_, _) => Show(c);
         sections.Controls.AddRange(buttons.ToArray());
+        // Interrupteur « Avancé » épinglé sous les rubriques : un seul endroit pour les réglages experts
+        var advancedLabel = Tr("Avancé", "Advanced");
+        var advancedRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(4, 14, 0, 0) };
+        advancedRow.Controls.Add(new Label { Text = advancedLabel, AutoSize = true, Margin = new Padding(0, 6, 8, 0) });
+        advancedRow.Controls.Add(advancedSwitch);
+        var advancedHint = Tr("Affiche les réglages experts.", "Shows the expert settings.");
+        A11y.Label(advancedSwitch, advancedLabel, advancedHint);
+        sections.Controls.Add(advancedRow);
+        sections.Controls.Add(new Label { Text = advancedHint, AutoSize = true, Tag = Theme.HintTag, MaximumSize = new Size(190, 0), Margin = new Padding(4, 0, 0, 0) });
+        advancedSwitch.CheckedChanged += (_, _) =>
+        {
+            foreach (var row in advancedRows)
+                row.Visible = advancedSwitch.Checked;
+            stack.PerformLayout(); // la carte doit reprendre sa hauteur : sinon la ligne ajoutée est coupée
+        };
         Show(cards[0]);
         stack.Dock = DockStyle.Fill;
         var body = new Panel();
         body.Controls.Add(stack);
         body.Controls.Add(sections);
         optionSections = (cards, Show);
-        return MakePage("Options", Tr("Apparence, démarrage, mises à jour et aide.", "Appearance, startup, updates and help."), body);
+        return MakePage(Tr("Réglages", "Settings"), Tr("Apparence, démarrage, mises à jour et aide.", "Appearance, startup, updates and help."), body);
     }
 
     (List<Card> Cards, Action<Card> Show) optionSections;
@@ -183,6 +208,9 @@ public sealed partial class MainForm
         if (optionSections.Cards.FirstOrDefault(c => c.Title == title) is { } card)
             optionSections.Show(card);
     }
+
+    /// <summary>Allume ou éteint « Avancé » : affiche ou masque les réglages experts (captures de test).</summary>
+    public void SetAdvancedOptions(bool on) => advancedSwitch.Checked = on;
 
     readonly ToggleSwitch trayCpuSwitch = new();
     readonly ToggleSwitch overlaySwitch = new();

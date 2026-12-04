@@ -88,13 +88,13 @@ public sealed partial class MainForm
 
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Préréglage", "Preset"), Tr("Remplit les seuils ci-dessous. Pensez à enregistrer.", "Fills in the thresholds below. Remember to save."), presets)), Tr("Sensibilité", "Sensitivity")));
-        stack.Controls.Add(new Card(Rows(
+        stack.Controls.Add(Advanced(new Card(Rows(
             SettingRow(Tr("Charge totale du processeur", "Total CPU load"), Tr("ProBalance n'agit qu'au-delà de ce seuil.", "ProBalance only acts above this threshold."), WithUnit(pbSystem, "%")),
             SettingRow(Tr("Charge d'un processus", "Load of one process"), Tr("Part du processeur total utilisée par un processus pour être visé.", "Share of the total CPU a process must use to be targeted."), WithUnit(pbProcess, "%")),
-            SettingRow(Tr("Durée avant d'agir", "Delay before acting"), Tr("Les pics plus courts sont ignorés.", "Shorter spikes are ignored."), WithUnit(pbTrigger, "s"))), Tr("Déclenchement", "Trigger")));
-        stack.Controls.Add(new Card(Rows(
+            SettingRow(Tr("Durée avant d'agir", "Delay before acting"), Tr("Les pics plus courts sont ignorés.", "Shorter spikes are ignored."), WithUnit(pbTrigger, "s"))), Tr("Déclenchement", "Trigger"))));
+        stack.Controls.Add(Advanced(new Card(Rows(
             SettingRow(Tr("Charge du processus sous", "Process load below"), Tr("La priorité d'origine est rendue en dessous de ce seuil, ou quand le système se calme.", "The original priority is restored below this threshold, or when the system calms down."), WithUnit(pbRestore, "%")),
-            SettingRow(Tr("Durée avant de restaurer", "Delay before restoring"), null, WithUnit(pbRestoreSec, "s"))), Tr("Restauration", "Restore")));
+            SettingRow(Tr("Durée avant de restaurer", "Delay before restoring"), null, WithUnit(pbRestoreSec, "s"))), Tr("Restauration", "Restore"))));
         var exclusions = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0) };
         exclusions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         exclusions.Controls.Add(new Label

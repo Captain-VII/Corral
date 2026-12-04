@@ -14,9 +14,9 @@ public sealed partial class MainForm
         new() { Title = Tr("Carte graphique", "GPU"), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 10, 0) },
         new() { Title = Tr("Mémoire", "Memory"), Dock = DockStyle.Fill, Margin = new Padding(0) },
     };
+    readonly Label gameChartsTitle = new() { AutoSize = true, Font = Ui.Strong, Text = Tr("Le PC pendant la session", "The PC during the session"), Margin = new Padding(0, 14, 0, 4) };
     readonly TopList gameSessionList = new() { EmptyText = Tr("Aucune session pour l'instant : elles s'ajoutent ici à chaque partie.", "No session yet: they show up here after each game.") };
     readonly GameSessions gameSessions;
-    Card gameChartsCard = null!;
     readonly Label gameDetail = new() { AutoSize = true, Tag = Theme.HintTag, MaximumSize = new Size(620, 0), Margin = new Padding(0, 4, 0, 0) };
     readonly Label gameList = new() { AutoSize = true, Tag = Theme.HintTag, MaximumSize = new Size(520, 0), Margin = new Padding(0, 2, 0, 0) };
     readonly ModernButton gameToggle = new(Tr("Activer maintenant", "Turn on now"));
@@ -37,7 +37,7 @@ public sealed partial class MainForm
         addGame.Click += (_, _) => AddRule(new Rule { IsGame = true, Priority = System.Diagnostics.ProcessPriorityClass.High });
         tips.SetToolTip(addGame, Tr("Crée une règle marquée « C'est un jeu » : le Mode Jeu s'activera quand ce programme tourne.", "Creates a rule marked “This is a game”: Game Mode will turn on while this program runs."));
 
-        var status = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Margin = new Padding(0) };
+        var status = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0) };
         status.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         status.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var texts = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -48,24 +48,17 @@ public sealed partial class MainForm
         status.Controls.Add(texts, 0, 0);
         status.Controls.Add(gameToggle, 1, 0);
 
-        var apps = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = new Padding(0) };
-        apps.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        apps.Controls.Add(SettingRow(Tr("Calmer les programmes de fond", "Calm background programs"),
-            Tr("Priorité basse et mode efficacité pour les programmes ci-dessous (navigateurs, synchronisation…), sauf s'ils ont leur propre règle.", "Low priority and efficiency mode for the programs below (browsers, sync…), unless they have their own rule."), gmLower));
-        apps.Controls.Add(gmApps);
-
-        // La session en cours d'abord (jeu, effets, charge du PC), l'historique, puis les réglages
-        var charts = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, Height = 110, Margin = new Padding(0) };
+        var charts = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, Height = 110, Dock = DockStyle.Fill, Margin = new Padding(0) };
         for (int i = 0; i < 3; i++)
             charts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
         charts.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         charts.Controls.AddRange(gameCharts);
-        var statusCard = new Card(status, Tr("État", "Status"));
-        gameChartsCard = new Card(charts, Tr("Le PC pendant la session", "The PC during the session"));
+
+        // Quatre blocs : la session en cours (état, courbes du PC) d'abord, puis l'historique, les déclencheurs et ce qui change
         var stack = new CardStack();
-        stack.Wide.UnionWith(new[] { statusCard, gameChartsCard });
-        stack.Controls.Add(statusCard);
-        stack.Controls.Add(gameChartsCard);
+        var state = new Card(Rows(status, gameChartsTitle, charts), Tr("État", "Status"));
+        stack.Wide.Add(state);
+        stack.Controls.Add(state);
         stack.Controls.Add(new Card(gameSessionList, Tr("Sessions récentes", "Recent sessions")));
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Activer automatiquement quand un jeu tourne", "Turn on automatically when a game runs"),
@@ -78,8 +71,11 @@ public sealed partial class MainForm
         stack.Controls.Add(new Card(Rows(
             SettingRow(Tr("Plan d'alimentation", "Power plan"), Tr("Activé pendant le Mode Jeu, puis le plan d'origine revient.", "Active during Game Mode, then the original plan comes back."), gmPlan),
             SettingRow(Tr("ProBalance réactif", "Responsive ProBalance"), Tr("Utilise le préréglage Réactif pour que le jeu garde la main.", "Uses the Responsive preset so the game stays in control."), gmReactive),
-            SettingRow(Tr("Me prévenir", "Notify me"), Tr("Une bulle à l'activation et à la désactivation.", "A balloon when it turns on and off."), gmNotify)), Tr("Pendant le Mode Jeu", "During Game Mode")));
-        stack.Controls.Add(new Card(apps, Tr("Programmes de fond", "Background programs")));
+            SettingRow(Tr("Me prévenir", "Notify me"), Tr("Une bulle à l'activation et à la désactivation.", "A balloon when it turns on and off."), gmNotify),
+            SettingRow(Tr("Calmer les programmes de fond", "Calm background programs"),
+                Tr("Priorité basse et mode efficacité pour les programmes ci-dessous (navigateurs, synchronisation…), sauf s'ils ont leur propre règle.", "Low priority and efficiency mode for the programs below (browsers, sync…), unless they have their own rule."), gmLower),
+            new Label { Text = Tr("Programmes de fond", "Background programs"), AutoSize = true, Font = Ui.Strong, Margin = new Padding(0, 14, 0, 4) },
+            gmApps), Tr("Pendant le Mode Jeu", "During Game Mode")));
 
         var save = new ModernButton(Tr("Enregistrer", "Save"), primary: true);
         save.Click += (_, _) => ApplyGameSettings();
@@ -211,7 +207,7 @@ public sealed partial class MainForm
             chart.Range = range;
             chart.SetData(history.Since(from));
         }
-        gameChartsCard.Title = snap.GameMode ? Tr("Le PC pendant la session", "The PC during the session") : Tr("Le PC ces 5 dernières minutes", "The PC over the last 5 minutes");
+        gameChartsTitle.Text = snap.GameMode ? Tr("Le PC pendant la session", "The PC during the session") : Tr("Le PC ces 5 dernières minutes", "The PC over the last 5 minutes");
         gameSessionList.SetItems(gameSessions.Recent().Take(8).Select(x => (x.Name, x.Duration.TotalMinutes,
             $"{Duration(x.Duration)} · {x.Start:dd/MM HH:mm}")).ToList());
     }

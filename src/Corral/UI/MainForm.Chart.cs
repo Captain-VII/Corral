@@ -18,6 +18,7 @@ public sealed partial class MainForm
     readonly CpuChart chart;
     readonly MiniChart[] gauges = Enum.GetValues<Gauge>().Select(_ => new MiniChart { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Selectable = true }).ToArray();
     readonly StatGrid statGrid = new();
+    readonly StatGrid summaryGrid = new() { TileWidth = 200 };
     readonly StatGrid threadGrid = new() { TileWidth = 64 };
     readonly TopList breakdown = new();
     readonly TopList topList = new();
@@ -76,13 +77,16 @@ public sealed partial class MainForm
 
         // Colonne de droite : détail de la mesure choisie, qui défile si la fenêtre est petite
         // Grande courbe : 320 px au moins, puis toute la hauteur laissée libre par les autres cartes
+        // Trois cartes en tête : maintenant, moyenne et maximum de la mesure sur la plage affichée
+        var summaryCard = new Card(summaryGrid);
         var chartCard = new Card(chart, fill: true) { Padding = new Padding(18), MinimumSize = new Size(0, 356) };
         var statCard = new Card(statGrid);
         threadCard = new Card(threadGrid, Tr("Par processeur logique", "Per logical processor"));
         breakdownCard = new Card(breakdown, "");
         topCard = new Card(topList, Tr("Les plus gourmands", "Top consumers"));
         detail = new CardStack { Dock = DockStyle.Fill, Margin = new Padding(0), Grow = chartCard };
-        detail.Wide.UnionWith(new[] { chartCard, statCard });
+        detail.Wide.UnionWith(new[] { summaryCard, chartCard, statCard });
+        detail.Controls.Add(summaryCard);
         detail.Controls.Add(chartCard);
         detail.Controls.Add(statCard);
         detail.Controls.Add(threadCard);
@@ -117,7 +121,8 @@ public sealed partial class MainForm
             overviewGrid.Controls.Add(new Card(c, fill: true) { Padding = new Padding(18), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 14, 14) });
         }
         overviewGrid.Controls.Add(new Card(overviewTop, Tr("Les plus gourmands", "Top consumers")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 14, 14) });
-        overviewButton = new ModernButton(Tr("Tout", "All")) { Margin = new Padding(0, 0, 12, 0) };
+        // Bouton secondaire : après les plages, séparé d'elles
+        overviewButton = new ModernButton(Tr("Tout", "All")) { Margin = new Padding(12, 0, 4, 0) };
         overviewButton.Click += (_, _) => ShowOverview(!overviewButton.Toggled);
         tips.SetToolTip(overviewButton, Tr("Toutes les mesures en grand, en même temps", "All measures at full size, at once"));
 
@@ -126,9 +131,9 @@ public sealed partial class MainForm
         body.Controls.Add(overviewGrid);
         ShowOverview(settings.Window.ChartOverview);
 
-        return MakePage(Tr("Graphique", "Charts"), Tr("Processeur, mémoire, carte graphique, disques et réseau de tout le PC. Choisissez une mesure pour voir son détail, ou « Tout » pour les voir toutes en grand ; survolez une courbe pour lire une valeur.",
-            "CPU, memory, GPU, disks and network of the whole PC. Pick a measure to see its details, or “All” to see them all at full size; hover a curve to read a value."),
-            body, ranges.Prepend(overviewButton).ToArray());
+        return MakePage(Tr("Performances", "Performance"),Tr("Processeur, mémoire, carte graphique, disques et réseau. Choisissez une mesure pour son détail ; survolez une courbe pour lire une valeur.",
+            "CPU, memory, GPU, disks and network. Pick a measure for its details; hover a curve to read a value."),
+            body, ranges.Append(overviewButton).ToArray());
     }
 
     readonly CpuChart[] overview = new CpuChart[5];
@@ -242,20 +247,21 @@ public sealed partial class MainForm
             overviewTop.Parent?.PerformLayout(); // la carte prend la hauteur de la liste
             return; // détail non lu : ses compteurs coûtent
         }
+        var series = new List<(DateTime Time, double Value)>[gauges.Length];
         for (int i = 0; i < gauges.Length; i++)
         {
             gauges[i].Range = chart.Range;
-            gauges[i].SetData(HistoryOf((Gauge)i).Since(from));
+            gauges[i].SetData(series[i] = HistoryOf((Gauge)i).Since(from));
         }
         gauges[(int)Gauge.Memory].Caption = snap.MemoryTotal > 0 ? $"{FormatBytes(snap.MemoryUsed)} / {FormatBytes(snap.MemoryTotal)}" : null;
         gauges[(int)Gauge.Disk].Caption = s == null ? null : Tr($"L {Units.Rate(s.DiskRead)}   É {Units.Rate(s.DiskWrite)}", $"R {Units.Rate(s.DiskRead)}   W {Units.Rate(s.DiskWrite)}");
         gauges[(int)Gauge.Network].Caption = s == null ? null : $"↓ {Units.Rate(s.NetReceived)}   ↑ {Units.Rate(s.NetSent)}";
-        RefreshDetail(snap, s, systemSampler.ReadDetails(), SystemSampler.ReadPerformance(), from);
+        RefreshDetail(snap, s, systemSampler.ReadDetails(), SystemSampler.ReadPerformance(), from, series[(int)gauge]);
         chart.Invalidate();
         detail.PerformLayout();
     }
 
-    void RefreshDetail(EngineSnapshot snap, SystemSampler.Sample? s, SystemSampler.Details? d, SystemSampler.Performance? perf, DateTime from)
+    void RefreshDetail(EngineSnapshot snap, SystemSampler.Sample? s, SystemSampler.Details? d, SystemSampler.Performance? perf, DateTime from, List<(DateTime Time, double Value)> selected)
     {
         const string None = "—";
         string Bytes(long? b) => b is { } v ? FormatBytes(v) : None;
@@ -333,8 +339,19 @@ public sealed partial class MainForm
             }
         }
         statGrid.SetItems(tiles);
+        summaryGrid.SetItems(Summarize(selected, chart.Format));
         breakdown.SetItems(rows);
         RefreshTop(from);
+    }
+
+    /// <summary>Maintenant, moyenne et maximum des points (triés par temps) ; « — » sans donnée.</summary>
+    internal static List<(string, string, double?)> Summarize(IReadOnlyList<(DateTime Time, double Value)> points, Func<double, string> format)
+    {
+        const string None = "—";
+        string now = Tr("Maintenant", "Now"), average = Tr("Moyenne sur la plage", "Average over range"), peak = Tr("Maximum sur la plage", "Peak over range");
+        if (points.Count == 0)
+            return new() { (now, None, null), (average, None, null), (peak, None, null) };
+        return new() { (now, format(points[^1].Value), null), (average, format(points.Average(p => p.Value)), null), (peak, format(points.Max(p => p.Value)), null) };
     }
 
     void RefreshTop(DateTime from)

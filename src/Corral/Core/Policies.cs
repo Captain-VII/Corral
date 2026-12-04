@@ -110,7 +110,7 @@ public static class Policies
 
     /// <summary>La page de réglages <paramref name="page"/> est-elle verrouillée (stratégie, ou configuration de parc) ?</summary>
     public static bool Locks(this PolicySet set, string page, Settings? settings = null) => settings?.Managed?.Contains(page) == true
-        || (set.LockSettings || StandardUser) && page is "Règles" or "ProBalance" or "Mode Jeu" or "Optimisations"
+        || (set.LockSettings || StandardUser) && page is "Règles" or "ProBalance" or "Mode Jeu" or "Optimisations" or "Refroidissement"
         || page == "Règles" && set.RulesFile != null
         || page == "ProBalance" && set.ProBalance != null
         || page == "Démarrage" && set.DisableStartupManager;
