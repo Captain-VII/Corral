@@ -236,6 +236,32 @@ public class UiSmokeTests
         Assert.Equal(16, icon.Width);
     }
 
+    [Fact]
+    public void LockedPageDisablesCommandsButKeepsLabelsActive()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralLock_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings { Managed = new List<string> { "Refroidissement" } };
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            // La bannière de verrou est un libellé directement dans la page : sa page est son grand-parent
+            var banner = All(form).OfType<Label>().Single(l => l.Text.Contains("organisation"));
+            var page = banner.Parent!.Parent!;
+            var controls = All(page).ToList();
+
+            var commands = controls.Where(c => c is ButtonBase or ComboBox or TextBoxBase or NumericUpDown or ListView or ListBox).ToList();
+            Assert.NotEmpty(commands);
+            Assert.All(commands, c => Assert.False(c.Enabled));
+            Assert.All(controls.OfType<Label>(), l => Assert.True(l.Enabled));
+            Assert.Contains(controls.OfType<Label>(), l => l.Text == ""); // cadenas
+            Assert.DoesNotContain(banner.Text, c => char.IsSurrogate(c)); // pas d'emoji (carré vide sous GDI)
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
     sealed class NoPower : IPowerPlanApi
     {
         public Guid? GetActive() => null;

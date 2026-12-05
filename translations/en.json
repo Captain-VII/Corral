@@ -257,6 +257,7 @@
   "Go": "GB",
   "Général": "General",
   "Gérer les profils…": "Manage profiles…",
+  "Géré par votre organisation : ces réglages sont en lecture seule.": "Managed by your organization: these settings are read-only.",
   "Handles": "Handles",
   "Haute": "High",
   "Haute performance": "High performance",
@@ -590,6 +591,7 @@
   "Répartition": "Breakdown",
   "Réseau": "Network",
   "Réserver certains cœurs du processeur à ce programme.": "Reserve some CPU cores for this program.",
+  "Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.": "Restricted to administrators of this PC: these settings are read-only.",
   "Réservé aux administrateurs de ce PC.": "Restricted to administrators of this PC.",
   "S'applique": "Applies",
   "S'applique à {matches.Count - system} processus en cours": "Applies to {matches.Count - system} running process(es)",
@@ -828,7 +830,5 @@
   "Événements par heure. Cliquez sur une heure pour ne voir qu'elle.": "Events per hour. Click an hour to see only that one.",
   "▼ abaissé": "▼ lowered",
   "○ Désactivé": "○ Disabled",
-  "● Activé": "● Enabled",
-  "\uD83D\uDD12 Géré par votre organisation : ces réglages sont en lecture seule.": "\uD83D\uDD12 Managed by your organization: these settings are read-only.",
-  "\uD83D\uDD12 Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.": "\uD83D\uDD12 Restricted to administrators of this PC: these settings are read-only."
+  "● Activé": "● Enabled"
 }

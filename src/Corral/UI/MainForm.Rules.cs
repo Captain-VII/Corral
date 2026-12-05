@@ -271,9 +271,10 @@ public sealed partial class MainForm
     void UpdateRuleButtons()
     {
         int i = SelectedRule;
-        editRule.Enabled = deleteRule.Enabled = i >= 0;
-        moveUp.Enabled = i > 0;
-        moveDown.Enabled = i >= 0 && i < settings.Rules.Count - 1;
+        bool free = !Locked("Règles"); // page verrouillée : une sélection programmatique ne doit pas réactiver les boutons
+        editRule.Enabled = deleteRule.Enabled = free && i >= 0;
+        moveUp.Enabled = free && i > 0;
+        moveDown.Enabled = free && i >= 0 && i < settings.Rules.Count - 1;
         RefreshRulePanel();
     }
 
