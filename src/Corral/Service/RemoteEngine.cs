@@ -108,6 +108,7 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
     public event Action<bool>? ConnectionChanged;
     /// <summary>Configuration modifiée par un autre client (ligne de commande).</summary>
     public event Action<Settings>? SettingsChanged;
+    public event Action<FanView>? FanStateChanged;
 
     public string? KeepAwakeReason => keepAwake;
     public bool GameModeManual => gameManual;
@@ -193,6 +194,7 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
                 return;
             Connected = false;
             ConnectionChanged?.Invoke(false);
+            FanStateChanged?.Invoke(FanView.Unknown); // jamais « actif » sur la foi d'un ancien message
             foreach (var id in pending.Keys)
                 if (pending.TryRemove(id, out var tcs))
                     tcs.TrySetResult(NoResponse);
@@ -237,6 +239,9 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
                 break;
             case MessageType.Settings when m.Settings != null:
                 SettingsChanged?.Invoke(m.Settings);
+                break;
+            case MessageType.FanState:
+                FanStateChanged?.Invoke(new FanView(true, Enum.IsDefined(m.Fan) ? m.Fan : FanChoice.Off, m.Flag, m.Text ?? ""));
                 break;
         }
     }
@@ -328,6 +333,9 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
             .GetAwaiter().GetResult();
 
     public void CleanMemoryNow() => Send(new PipeMessage { Type = MessageType.Clean });
+
+    /// <summary>N'envoie que l'énumération : le service décide de tout le reste (C5).</summary>
+    public void SetFan(FanChoice choice) => Send(new PipeMessage { Type = MessageType.Fan, Fan = choice });
 
     /// <summary>Demande au service d'installer la dernière version ; renvoie un message d'erreur ou null.</summary>
     public Task<string?> InstallUpdateAsync() =>

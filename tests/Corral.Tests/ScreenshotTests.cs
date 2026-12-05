@@ -103,6 +103,18 @@ public class ScreenshotTests
                     form.ShowPage(page);
                     Pump(400);
                     Capture(form, Path.Combine(outDir, $"shot-{mode}-{page}.png"));
+                    if (page == "Refroidissement")
+                    {
+                        // Carte « Ventilateurs » entière, comme avec le service installé : Silencieux actif
+                        form.FanServiceAvailable = true;
+                        form.ShowFan(new FanView(true, FanChoice.Quiet, true, "actif : 38 %"));
+                        var height = form.Height;
+                        form.Height = 1080;
+                        Pump(400);
+                        Capture(form, Path.Combine(outDir, $"shot-{mode}-{page}-ventilateurs.png"));
+                        form.Height = height;
+                        form.FanServiceAvailable = false;
+                    }
                     if (page == "Options")
                     {
                         form.ShowOptionSection("Raccourcis");

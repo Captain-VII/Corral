@@ -27,6 +27,18 @@ public interface IEngine
     /// <summary>Change la priorité une fois ; renvoie un message d'erreur ou null.</summary>
     string? SetPriorityOnce(int pid, string name, ProcessPriorityClass priority);
     void CleanMemoryNow();
+
+    /// <summary>Choix de ventilation : seul le service installé pilote les ventilateurs, le moteur local n'en fait rien.</summary>
+    void SetFan(FanChoice choice) { }
+
+    /// <summary>État du pilotage des ventilateurs vu par le service ; jamais levé par le moteur local.</summary>
+    event Action<FanView>? FanStateChanged { add { } remove { } }
+}
+
+/// <summary>Pilotage des ventilateurs tel que l'interface l'affiche. Known = faux tant que le service n'a rien dit (ou après une coupure).</summary>
+public sealed record FanView(bool Known, FanChoice Choice, bool Active, string Reason)
+{
+    public static readonly FanView Unknown = new(false, FanChoice.Off, false, "");
 }
 
 /// <summary>Où l'interface enregistre la configuration : fichier local, ou service.</summary>

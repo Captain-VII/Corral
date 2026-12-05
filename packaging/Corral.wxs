@@ -40,7 +40,7 @@
                           Description="Applique les règles de Corral (priorités, ProBalance, Mode Jeu…) et restaure tout à l'arrêt."
                           Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Arguments="--service">
             <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
-                                ThirdFailureActionType="none" RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
+                                ThirdFailureActionType="restart" RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
           </ServiceInstall>
           <ServiceControl Id="CorralService" Name="Corral" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
           <!-- Interface lancée à l'ouverture de session de chaque utilisateur -->

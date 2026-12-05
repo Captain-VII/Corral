@@ -17,7 +17,7 @@ internal sealed record FanStatus(FanRegulatorState State, string Reason);
 /// </summary>
 internal sealed class FanRegulator : IDisposable
 {
-    /// <summary>Écart toléré (points de %) entre la consigne et la vitesse relue. PROVISOIRE : 10, à ajuster après la mesure 3.</summary>
+    /// <summary>Écart toléré (points de %) entre la consigne et la vitesse relue. Mesuré sur RTX 5070 Ti : ±3 une fois stable.</summary>
     internal const int ReadbackToleranceP = 10;
 
     const int ReadbackDelaySeconds = 5, ReadbackBadTimes = 3;
@@ -60,6 +60,7 @@ internal sealed class FanRegulator : IDisposable
     int _lastPercent = -1;                         // dernière consigne écrite ; -1 = aucune
     long _lastWriteTicks;                          // 0 = aucune écriture depuis le dernier Release
     int _badReadbacks;
+    int _lastGap;                                  // écart relu précédent ; 0 depuis la dernière écriture
     bool _blockedRestoreTried;                     // appareil bloqué : une seule tentative de restauration, jamais deux
 
     // État de la boucle (fil du tick seulement)
@@ -68,6 +69,7 @@ internal sealed class FanRegulator : IDisposable
     int _seenApply;
     FanStatus? _halt;                    // refus, panne : plus rien jusqu'à un nouvel Apply
     bool _opened;
+    int _floor = FanCurves.FloorPercent;   // minimum accepté par l'appareil, lu à l'ouverture
     long _lastProbeTicks;
     string? _conflict;
 
@@ -271,6 +273,7 @@ internal sealed class FanRegulator : IDisposable
             var refusal = Hw<string?>(_dev.Open);
             if (refusal != null) { Halt(FanRegulatorState.Refused, "refusé : " + Cut(refusal)); return; }
             _opened = true;
+            _floor = Math.Clamp(Hw<int>(() => _dev.Floor), FanCurves.FloorPercent, 100);
         }
 
         var sample = Hw<FanSample?>(_dev.Sample);
@@ -283,7 +286,8 @@ internal sealed class FanRegulator : IDisposable
             SetStatus(FanRegulatorState.Released, "capteur de température perdu");
             return;
         }
-        int target = Math.Clamp(wanted, FanCurves.FloorPercent, 100);   // jamais de valeur manuelle sous le plancher
+        // Jamais sous le plancher, ni sous le minimum de la carte (30 % sur une RTX 5070 Ti) : sinon la relecture s'écarte.
+        int target = Math.Clamp(wanted, _floor, 100);
 
         if (_origins == null)   // première fois : origine relue, fiche sur disque, et SEULEMENT ALORS une écriture
         {
@@ -328,7 +332,7 @@ internal sealed class FanRegulator : IDisposable
             if (!Hw<bool>(() => _dev.SetPercent(target))) return (Step.Refused, "écriture refusée par l'appareil");
             Volatile.Write(ref _lastPercent, target);
             Interlocked.Exchange(ref _lastWriteTicks, now.Ticks);
-            _badReadbacks = 0;
+            _badReadbacks = _lastGap = 0;
             _active = true;
         }
         return (Step.Done, "");
@@ -367,7 +371,10 @@ internal sealed class FanRegulator : IDisposable
         if (elapsed < TimeSpan.Zero) { Interlocked.Exchange(ref _lastWriteTicks, now.Ticks); return false; }
         if (elapsed < TimeSpan.FromSeconds(ReadbackDelaySeconds)) return false;
 
-        bool off = sample.FanPercents.Any(p => Math.Abs(p - want) > ReadbackToleranceP);
+        // Un écart qui se réduit est une montée en vitesse (32 → 100 % prend plus de 7 s sur une RTX 5070 Ti), pas un rival.
+        int gap = sample.FanPercents.Max(p => Math.Abs(p - want));
+        bool off = gap > ReadbackToleranceP && gap >= _lastGap;
+        _lastGap = gap;
         _badReadbacks = off ? _badReadbacks + 1 : 0;
         if (_badReadbacks < ReadbackBadTimes) return false;
 
@@ -392,7 +399,7 @@ internal sealed class FanRegulator : IDisposable
             _active = false;
             Volatile.Write(ref _lastPercent, -1);
             Interlocked.Exchange(ref _lastWriteTicks, 0);
-            _badReadbacks = 0;
+            _badReadbacks = _lastGap = 0;
             var origins = _origins;
             if (origins == null && !_restorePending) return;
             if (Blocked && _blockedRestoreTried) return;

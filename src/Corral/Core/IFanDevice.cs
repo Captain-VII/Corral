@@ -32,6 +32,9 @@ internal interface IFanDevice : IDisposable
     /// <summary>Ouvre l'appareil. Renvoie le motif de refus, ou null si tout est prêt.</summary>
     string? Open();
 
+    /// <summary>Vitesse la plus basse que l'appareil accepte (%), connue après Open. SetPercent ramène dessus ce qui est plus bas.</summary>
+    int Floor => FanCurves.FloorPercent;
+
     /// <summary>Origine de CHAQUE ventilateur, à enregistrer avant la première écriture ; null si elle est inconnue.</summary>
     IReadOnlyList<FanOrigin>? ReadOrigins();
 

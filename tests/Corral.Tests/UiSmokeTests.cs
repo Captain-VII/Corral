@@ -289,6 +289,28 @@ public class UiSmokeTests
         try { Directory.Delete(dir, true); } catch { }
     }
 
+    [Fact]
+    public void FanButtonsNeedTheServiceAndShowTheChoice()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralFanUi_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings();
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            var buttons = All(form).OfType<ModernButton>().Where(b => b.Text is "Automatique" or "Silencieux" or "Équilibré" or "Performance" or "Plein régime").ToList();
+            Assert.Contains(All(form).OfType<Label>(), l => l.Text.Contains("nécessite le service"));
+
+            form.ShowFan(new FanView(true, FanChoice.Balanced, true, "actif : 45 %"));
+            // Moteur local (exe portable) : aucun bouton ne pilote, même avec un état connu
+            Assert.All(buttons.Where(b => b.Parent is FlowLayoutPanel f && f.Controls.Count == 5), b => Assert.False(b.Enabled));
+            Assert.Single(buttons, b => b.Toggled && b.Text == "Équilibré" && b.Parent is FlowLayoutPanel { Controls.Count: 5 });
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
     sealed class NoPower : IPowerPlanApi
     {
         public Guid? GetActive() => null;
