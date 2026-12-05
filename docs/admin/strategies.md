@@ -16,6 +16,7 @@ Elles sont écrites dans `HKLM\SOFTWARE\Policies\Corral` : vous pouvez aussi les
 | Désactiver les mises à jour | `DisableUpdates` = 1 | Les versions sont déployées par l'équipe informatique |
 | Interdire de terminer des processus | `DisableProcessTermination` = 1 | |
 | Interdire la gestion du démarrage | `DisableStartupManager` = 1 | Page Démarrage en lecture seule |
+| Interdire le pilotage des ventilateurs | `DisableFanControl` = 1 | Corral ne règle plus les ventilateurs de la carte graphique et lui rend la main. Prise en compte sans redémarrer le service |
 
 Les stratégies sont lues au démarrage du service : redémarrez-le (`Restart-Service Corral`) ou le PC pour qu'un changement prenne effet.
 Les pages concernées affichent un bandeau 🔒 dans l'interface.
