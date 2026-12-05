@@ -316,6 +316,7 @@
   "Langue": "Langue",
   "Le Mode Jeu est actif automatiquement parce que « {snap.GameTrigger} » tourne. Il se désactivera tout seul à sa fermeture.": "Le Mode Jeu est actif automatiquement parce que « {snap.GameTrigger} » tourne. Il se désactivera tout seul à sa fermeture.",
   "Le Mode Jeu est réservé aux administrateurs de ce PC.": "Le Mode Jeu est réservé aux administrateurs de ce PC.",
+  "Le Mode Jeu est verrouillé par la configuration de ce PC.": "Le Mode Jeu est verrouillé par la configuration de ce PC.",
   "Le PC ces 5 dernières minutes": "Le PC ces 5 dernières minutes",
   "Le PC ne se met pas en veille tant que ce programme tourne (l'écran peut s'éteindre).": "Le PC ne se met pas en veille tant que ce programme tourne (l'écran peut s'éteindre).",
   "Le PC pendant la session": "Le PC pendant la session",
