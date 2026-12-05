@@ -696,6 +696,8 @@ public class FanRegulatorTests : IDisposable
             Assert.DoesNotContain(interdit, source);
     }
 
+    internal static string TestFile([System.Runtime.CompilerServices.CallerFilePath] string ici = "") => ici;
+
     internal static string Source(string fichier, [System.Runtime.CompilerServices.CallerFilePath] string ici = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ici)!, "..", "..", "src", "Corral", "Core", fichier));
 }
