@@ -317,6 +317,7 @@
   "Langue": "Language",
   "Le Mode Jeu est actif automatiquement parce que « {snap.GameTrigger} » tourne. Il se désactivera tout seul à sa fermeture.": "Game Mode is on automatically because “{snap.GameTrigger}” is running. It will turn off by itself when it closes.",
   "Le Mode Jeu est réservé aux administrateurs de ce PC.": "Game Mode is restricted to administrators of this PC.",
+  "Le Mode Jeu est verrouillé par la configuration de ce PC.": "Game Mode is locked by this PC's configuration.",
   "Le PC ces 5 dernières minutes": "The PC over the last 5 minutes",
   "Le PC ne se met pas en veille tant que ce programme tourne (l'écran peut s'éteindre).": "The PC does not go to sleep while this program runs (the screen may turn off).",
   "Le PC pendant la session": "The PC during the session",

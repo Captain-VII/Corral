@@ -137,9 +137,11 @@ public sealed partial class MainForm
     /// le message est renvoyé pour être affiché en bulle.</param>
     public string? ToggleGameMode(bool quiet = false)
     {
-        if (Policies.StandardUser)
+        if (!TrayContext.GameModeAllowed(settings))
         {
-            var refused = Tr("Le Mode Jeu est réservé aux administrateurs de ce PC.", "Game Mode is restricted to administrators of this PC.");
+            var refused = Policies.StandardUser
+                ? Tr("Le Mode Jeu est réservé aux administrateurs de ce PC.", "Game Mode is restricted to administrators of this PC.")
+                : Tr("Le Mode Jeu est verrouillé par la configuration de ce PC.", "Game Mode is locked by this PC's configuration.");
             if (!quiet)
                 MessageBox.Show(this, refused, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return refused;
@@ -173,7 +175,7 @@ public sealed partial class MainForm
             ? (snap.GameTrigger != null ? Tr($"Déclenché par « {snap.GameTrigger} » : il se désactivera à sa fermeture.", $"Triggered by “{snap.GameTrigger}”: it will turn off when it closes.") : Tr("Activé manuellement.", "Turned on manually."))
             : settings.GameMode.Automatic ? Tr("Il s'activera tout seul au lancement d'un jeu reconnu.", "It will turn on by itself when a known game starts.") : Tr("Activation manuelle uniquement.", "Manual activation only.");
         gameToggle.Text = snap.GameMode && engine.GameModeManual ? Tr("Désactiver", "Turn off") : Tr("Activer maintenant", "Turn on now");
-        gameToggle.Enabled = !(snap.GameMode && !engine.GameModeManual) && !Policies.StandardUser;
+        gameToggle.Enabled = !(snap.GameMode && !engine.GameModeManual) && TrayContext.GameModeAllowed(settings);
     }
 
     /// <summary>Session en cours : nom du jeu, durée, effets, courbes du PC depuis son début ; historique des sessions.</summary>

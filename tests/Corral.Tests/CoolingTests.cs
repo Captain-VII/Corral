@@ -135,4 +135,21 @@ public class CoolingTests
         try { Assert.False(TrayContext.CoolingAllowed(new Settings())); }
         finally { Policies.StandardUser = false; }
     }
+
+    [Fact]
+    public void GameModeIsRefusedUnderLockOrForStandardUser()
+    {
+        var settings = new Settings();
+        Assert.True(TrayContext.GameModeAllowed(settings));
+
+        settings.Managed = new List<string> { "Mode Jeu" }; // réglage géré : le menu, le raccourci et le bouton sont refusés
+        Assert.False(TrayContext.GameModeAllowed(settings));
+
+        settings.Managed = new List<string> { "Refroidissement" }; // un autre verrou ne touche pas le Mode Jeu
+        Assert.True(TrayContext.GameModeAllowed(settings));
+
+        Policies.StandardUser = true; // même fichier de tests : pas de course avec CoolingMenuIsRefused…
+        try { Assert.False(TrayContext.GameModeAllowed(new Settings())); }
+        finally { Policies.StandardUser = false; }
+    }
 }

@@ -505,6 +505,7 @@ public sealed partial class MainForm
         lastSnapshot = snap;
         nav.SetStatus(snap.SystemCpu, snap.Rows.Count, snap.Paused, snap.GameMode, snap.GameTrigger);
         UpdateGameStatus(snap);
+        nav.GameButton.Enabled = TrayContext.GameModeAllowed(settings); // bouton de la barre d'en-tête grisé sous verrou
         if (IsPageVisible("Mode Jeu"))
             RefreshGameSession(snap);
         if (IsPageVisible("ProBalance"))
