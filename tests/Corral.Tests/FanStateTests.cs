@@ -158,6 +158,7 @@ public class FanStateTests : IDisposable
         // Coupure simulée entre la vidange du fichier voisin et le remplacement.
         var coupe = new FanStateStore(Fichier, e => { if (e == "flushed") throw new IOException("coupure"); });
         Assert.False(coupe.Save(Etat(FanChoice.FullSpeed)));
+        Assert.False(File.Exists(Fichier + ".tmp")); // fan.json existe : le voisin est nettoyé
 
         var r = store.Load();
         Assert.Equal(FanStateStatus.Ok, r.Status);
@@ -174,6 +175,77 @@ public class FanStateTests : IDisposable
         Assert.Equal(FanChoice.Balanced, store.Load().State!.Choice);
         Assert.True(store.Save(Etat(FanChoice.Performance))); // la sauvegarde suivante réécrit le voisin et remplace
         Assert.Equal(FanChoice.Performance, store.Load().State!.Choice);
+    }
+
+    [Fact]
+    public void SansFanJsonLeVoisinEcritEstConserveApresUneCoupure()
+    {
+        // Coupure après la vidange, alors qu'il n'y a pas encore de fan.json : le voisin est peut-être la seule copie.
+        var coupe = new FanStateStore(Fichier, e => { if (e == "flushed") throw new IOException("coupure"); });
+        Assert.False(coupe.Save(Etat()));
+        Assert.False(File.Exists(Fichier));
+        Assert.True(File.Exists(Fichier + ".tmp"));
+    }
+
+    [Fact]
+    public void UnFichierVoisinDejaPresentEstRemplaceSansEtreSuivi()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Fichier + ".tmp", "ancien voisin");
+        var store = new FanStateStore(Fichier);
+        Assert.True(store.Save(Etat(FanChoice.Balanced)));
+        Assert.Equal(FanChoice.Balanced, store.Load().State!.Choice);
+        Assert.False(File.Exists(Fichier + ".tmp"));
+    }
+
+    [Fact]
+    public void UnLienPoseCommeVoisinNeFaitPasEcrireSaCible()
+    {
+        Directory.CreateDirectory(_dir);
+        var victime = Path.Combine(_dir, "victime.txt");
+        File.WriteAllText(victime, "intact");
+        try { File.CreateSymbolicLink(Fichier + ".tmp", victime); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException) { return; } // pas le droit de créer un lien ici
+        var store = new FanStateStore(Fichier);
+        Assert.True(store.Save(Etat()));
+        Assert.Equal("intact", File.ReadAllText(victime));
+        Assert.Equal(FanStateStatus.Ok, store.Load().Status);
+    }
+
+    [Fact]
+    public void UnLienPhysiquePoseCommeVoisinNeFaitPasEcrireSaCible()
+    {
+        // Le lien physique ne demande aucun droit particulier (contrairement au lien symbolique) : ce test tourne partout.
+        Directory.CreateDirectory(_dir);
+        var victime = Path.Combine(_dir, "victime.txt");
+        File.WriteAllText(victime, "intact");
+        var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /H \"{Fichier}.tmp\" \"{victime}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        p.WaitForExit();
+        Assert.Equal(0, p.ExitCode);
+
+        var store = new FanStateStore(Fichier);
+        Assert.True(store.Save(Etat()));
+        Assert.Equal("intact", File.ReadAllText(victime));
+        Assert.Equal(FanStateStatus.Ok, store.Load().Status);
+    }
+
+    [Theory]
+    [InlineData("fan.json")]
+    [InlineData(@"dossieran.json")]
+    [InlineData("")]
+    public void UnCheminRelatifOuVideEstRefuse(string chemin)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => new FanStateStore(chemin));
+    }
+
+    [Fact]
+    public void LaCauseDUnCorruptEstJournaleSansLeContenu()
+    {
+        Ecrit("{\"SECRET_XYZ\":1");
+        Assert.Equal(FanStateStatus.Corrupt, new FanStateStore(Fichier).Load().Status);
+        var entrees = Log.Recent().Where(e => e.Message.Contains("Fiche des ventilateurs illisible")).ToList();
+        Assert.Contains(entrees, e => e.Level == LogLevel.Warning && e.Message.Contains("JsonException"));
+        Assert.DoesNotContain(Log.Recent(), e => e.Message.Contains("SECRET_XYZ"));
     }
 
     [Fact]

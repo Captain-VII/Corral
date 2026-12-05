@@ -14,7 +14,9 @@ internal readonly record struct FanStateLoad(FanStateStatus Status, FanState? St
 /// Magasin de fan.json (C9, C15), hors Settings. Écrit AVANT toute écriture matérielle, lisible après un plantage.
 /// Le fichier relu du disque n'est pas fiable : chaque champ est validé, et un fichier invalide est « Corrupt ».
 /// Le format ne contient que des nombres (aucune chaîne, aucune adresse). Aucune exception ne sort de Load, Save, Clear.
-/// shortcut: les droits du dossier (SYSTEM/administrateurs seuls) sont posés par l'appelant (ServiceHost.Secure), pas ici.
+/// Confiance : fan.json n'est fiable que si les droits du dossier ont été posés avec succès (ServiceHost.Secure) ;
+/// le service refuse de démarrer la fonction sinon. Le propriétaire du dossier doit être SYSTEM ou les administrateurs.
+/// Une fiche valide mais falsifiée ne se détecte pas : la validation borne les valeurs, elle ne prouve pas l'auteur.
 /// </summary>
 internal sealed class FanStateStore
 {
@@ -34,6 +36,8 @@ internal sealed class FanStateStore
     /// <param name="trace">Réservé aux tests : reçoit « flushed » après la vidange sur disque, « replaced » après le remplacement. Une exception levée ici simule une coupure.</param>
     public FanStateStore(string path, Action<string>? trace = null)
     {
+        // Un chemin relatif irait dans le dossier courant du service (System32 ou autre) : refusé.
+        if (!Path.IsPathFullyQualified(path)) throw new ArgumentException("Chemin complet requis pour fan.json.", nameof(path));
         _path = path;
         _tmp = path + ".tmp";
         _trace = trace;
@@ -48,15 +52,22 @@ internal sealed class FanStateStore
         {
             if (!File.Exists(_path)) return new(FanStateStatus.Absent, null);
             var bytes = ReadBounded(_path);
-            if (bytes == null) return new(FanStateStatus.Corrupt, null);
+            if (bytes == null) return Corrupt("taille hors bornes (vide ou trop gros)");
             var dto = JsonSerializer.Deserialize<StateDto>(bytes, Json);
-            return Validate(dto, out var state) ? new(FanStateStatus.Ok, state) : new(FanStateStatus.Corrupt, null);
+            return Validate(dto, out var state) ? new(FanStateStatus.Ok, state) : Corrupt("valeurs invalides");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // JSON tronqué, mauvais type, fichier verrouillé ou illisible : « illisible », l'appelant prend l'état le plus sûr.
-            return new(FanStateStatus.Corrupt, null);
+            return Corrupt("exception " + ex.GetType().Name);
         }
+    }
+
+    // On journalise la cause (jamais le contenu du fichier, qui n'est pas fiable) : un Corrupt doit s'expliquer.
+    static FanStateLoad Corrupt(string cause)
+    {
+        Log.Warn("Fiche des ventilateurs illisible (statut Corrupt) : " + cause);
+        return new(FanStateStatus.Corrupt, null);
     }
 
     /// <summary>Écrit l'état de façon atomique (fichier voisin, vidange sur disque, remplacement). Faux, sans lever, si l'état est invalide ou si le disque refuse.</summary>
@@ -76,7 +87,9 @@ internal sealed class FanStateStore
 
             var dir = Path.GetDirectoryName(Path.GetFullPath(_path))!;
             Directory.CreateDirectory(dir);
-            using (var fs = new FileStream(_tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            // Delete retire un éventuel lien posé là (sans toucher à sa cible), CreateNew ne suit jamais un lien existant.
+            File.Delete(_tmp);
+            using (var fs = new FileStream(_tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 fs.Write(bytes);
                 fs.Flush(true); // sur le disque AVANT de remplacer, et donc avant toute écriture matérielle de l'appelant
@@ -90,7 +103,8 @@ internal sealed class FanStateStore
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Log.Error("Écriture de l'état des ventilateurs", ex);
-            try { File.Delete(_tmp); } catch { }
+            // Le voisin n'est supprimé que si fan.json existe encore : si le remplacement a échoué à moitié, il peut être la seule copie.
+            try { if (File.Exists(_path)) File.Delete(_tmp); } catch { }
             return false;
         }
     }
