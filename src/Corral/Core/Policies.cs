@@ -78,6 +78,17 @@ public static class Policies
             Flag("AllowStandardUsers"), Flag("DisableFanControl"));
     }
 
+    /// <summary>
+    /// Stratégie « Interdire le pilotage des ventilateurs », relue dans le registre à chaque appel : le régulateur la lit
+    /// à chaque tick (C14), sans attendre un redémarrage. Une erreur de lecture lève : le régulateur la compte comme posée.
+    /// </summary>
+    public static bool FanControlDisabled()
+    {
+        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var key = hklm.OpenSubKey(KeyPath);
+        return key?.GetValue("DisableFanControl") is int v && v != 0;
+    }
+
     /// <summary>Attente maximale du fichier de règles imposées (<see cref="PolicySet.RulesFile"/>).</summary>
     public static TimeSpan RulesFileTimeout { get; set; } = TimeSpan.FromSeconds(5);
 

@@ -25,6 +25,8 @@ public static class MessageType
     public const string Session = "session";
     public const string Update = "update";
     public const string Cooling = "cooling";
+    /// <summary>Choix de ventilation (champ Fan seulement) : administrateurs, même avec AllowStandardUsers.</summary>
+    public const string Fan = "fan";
 
     // Service → interface
     public const string Welcome = "welcome";
@@ -36,6 +38,8 @@ public static class MessageType
     public const string Result = "result";
     public const string Updating = "updating";
     public const string Settings = "settings";
+    /// <summary>État du pilotage des ventilateurs : Fan = choix, Flag = régule vraiment, Text = motif lisible.</summary>
+    public const string FanState = "fan-state";
 }
 
 /// <summary>
@@ -60,6 +64,8 @@ public sealed class PipeMessage
     public SessionState? Session { get; set; }
     /// <summary>Dans « cooling » : profil demandé (validé avec Enum.IsDefined côté service).</summary>
     public CoolingProfile Cooling { get; set; }
+    /// <summary>Dans « fan » et « fan-state » : choix de ventilation (validé avec Enum.IsDefined côté service). Off par défaut.</summary>
+    public FanChoice Fan { get; set; }
     /// <summary>Dans « welcome » : le service installe une mise à jour et va s'arrêter.</summary>
     public bool Updating { get; set; }
     /// <summary>Dans « welcome » : client sous un compte standard, ses modifications seront refusées.</summary>

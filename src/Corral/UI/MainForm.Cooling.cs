@@ -20,6 +20,12 @@ public sealed partial class MainForm
     // Le plan est lu après un choix : le service l'applique de son côté, pas toujours avant la lecture
     readonly System.Windows.Forms.Timer coolingRefresh = new() { Interval = 1500 };
     bool gpuBusy;
+    // Vitesse des ventilateurs : un bouton par choix, l'état vient du service (fan-state)
+    readonly Dictionary<FanChoice, ModernButton> fanButtons = new();
+    readonly Label fanState = new() { AutoSize = true, Font = Ui.Strong, MaximumSize = new Size(640, 0), Margin = new Padding(0, 8, 0, 0) };
+    FanView fanView = FanView.Unknown;
+    /// <summary>Le service installé pilote les ventilateurs (l'exe portable non) ; les captures de test le forcent.</summary>
+    internal bool FanServiceAvailable { get; set; }
 
     Control BuildCoolingPage()
     {
@@ -50,7 +56,16 @@ public sealed partial class MainForm
         none.Controls.Add(new Label { Text = Tr("Aucun : retour au plan d'origine de Windows, sans changement.", "None: back to your original Windows plan, unchanged."), AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(8, 8, 0, 0) });
         var plans = new Card(Rows(tiles, none), Tr("Plan de refroidissement", "Cooling plan"));
 
-        var presets = string.Join(", ", Enum.GetValues<FanPreset>().Select(FanPresetName));
+        var fanRow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 10, 0, 0) };
+        foreach (var choice in Enum.GetValues<FanChoice>())
+        {
+            var button = new ModernButton(FanChoiceName(choice)) { Margin = new Padding(0, 0, 8, 6) };
+            button.Click += (_, _) => engine.SetFan(choice);
+            tips.SetToolTip(button, FanChoiceHint(choice));
+            fanButtons[choice] = button;
+            fanRow.Controls.Add(button);
+        }
+        engine.FanStateChanged += OnFanState;
         var gpuCharts = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Height = 110, Dock = DockStyle.Fill, Margin = new Padding(0) };
         gpuCharts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         gpuCharts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -60,9 +75,13 @@ public sealed partial class MainForm
         var curves = new Card(Rows(
             coolingGpuTemp,
             gpuCharts,
-            new Label { Text = Tr("Préréglages prévus : ", "Planned presets: ") + presets, AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(0, 10, 0, 0) },
-            new Label { Text = Tr("Pilotage des ventilateurs : bientôt", "Fan control: coming soon"), AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(0, 6, 0, 0) }),
-            Tr("Courbes des ventilateurs", "Fan curves"));
+            fanState,
+            fanRow,
+            new Label { Text = Tr("Automatique : la carte règle seule ses ventilateurs. Les autres choix suivent la température : jamais sous 20 %, 100 % dès 83 °C. Corral rend la main à la carte à l'arrêt, en veille, ou si un autre logiciel (MSI Afterburner) règle les ventilateurs.",
+                "Automatic: the card sets its own fan speed. The other choices follow the temperature: never below 20%, 100% from 83 °C. Corral hands control back to the card when it stops, during sleep, or if another program (MSI Afterburner) sets the fans."),
+                AutoSize = true, MaximumSize = new Size(640, 0), Tag = Theme.HintTag, Margin = new Padding(0, 2, 0, 0) }),
+            Tr("Ventilateurs de la carte graphique", "Graphics card fans"));
+        ShowFan(FanView.Unknown);
 
         gpuTimer.Tick += (_, _) => { if (Visible && WindowState != FormWindowState.Minimized) RefreshGpu(); };
         gpuTimer.Start();
@@ -146,19 +165,53 @@ public sealed partial class MainForm
         gpuFanChart.SetData(GpuFanHistory.Since(from));
     }
 
+    void OnFanState(FanView view)
+    {
+        if (!IsHandleCreated)
+            return;
+        try { BeginInvoke(new Action<FanView>(ShowFan), view); }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { } // fenêtre fermée
+    }
+
+    /// <summary>Le choix en cours se lit au bouton enfoncé et au texte, pas seulement à la couleur.</summary>
+    internal void ShowFan(FanView view)
+    {
+        fanView = view;
+        bool remote = FanServiceAvailable || engine is Corral.Service.RemoteEngine;
+        fanState.Text = !remote ? Tr("Réglage de la vitesse : nécessite le service Corral installé (MSI).", "Speed control: requires the installed Corral service (MSI).")
+            : !view.Known ? Tr("Réglage de la vitesse : en attente du service…", "Speed control: waiting for the service…")
+            : Tr("Vitesse : ", "Speed: ") + FanChoiceName(view.Choice) + (view.Reason.Length > 0 ? " · " + view.Reason : "");
+        bool locked = Locked("Refroidissement");
+        foreach (var (choice, button) in fanButtons)
+        {
+            button.Toggled = view.Known && choice == view.Choice;
+            button.Enabled = remote && view.Known && !locked && choice != view.Choice;
+        }
+    }
+
+    static string FanChoiceName(FanChoice choice) => choice switch
+    {
+        FanChoice.Quiet => Tr("Silencieux", "Quiet"),
+        FanChoice.Balanced => Tr("Équilibré", "Balanced"),
+        FanChoice.Performance => Tr("Performance", "Performance"),
+        FanChoice.FullSpeed => Tr("Plein régime", "Full speed"),
+        _ => Tr("Automatique", "Automatic"),
+    };
+
+    static string FanChoiceHint(FanChoice choice) => choice switch
+    {
+        FanChoice.Quiet => Tr("Ventilation douce, monte avec la température.", "Gentle fans, rising with temperature."),
+        FanChoice.Balanced => Tr("Le compromis entre bruit et température.", "The trade-off between noise and temperature."),
+        FanChoice.Performance => Tr("Ventilation plus forte pour garder la carte au frais.", "Stronger fans to keep the card cool."),
+        FanChoice.FullSpeed => Tr("100 % en permanence.", "100% all the time."),
+        _ => Tr("La carte règle seule ses ventilateurs (Corral n'y touche pas).", "The card sets its own fans (Corral leaves them alone)."),
+    };
+
     static string CoolingName(CoolingProfile profile) => profile switch
     {
         CoolingProfile.Quiet => Tr("Silencieux", "Quiet"),
         CoolingProfile.Balanced => Tr("Équilibré", "Balanced"),
         CoolingProfile.Performance => Tr("Performance", "Performance"),
         _ => Tr("Aucun", "None"),
-    };
-
-    static string FanPresetName(FanPreset preset) => preset switch
-    {
-        FanPreset.Quiet => Tr("Silencieux", "Quiet"),
-        FanPreset.Balanced => Tr("Équilibré", "Balanced"),
-        FanPreset.Performance => Tr("Performance", "Performance"),
-        _ => Tr("Plein régime", "Full speed"),
     };
 }

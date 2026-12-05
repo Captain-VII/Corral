@@ -374,6 +374,7 @@ public sealed partial class MainForm : Form
         }
         SaveWindow();
         engine.SnapshotReady -= OnSnapshot;
+        engine.FanStateChanged -= OnFanState;
         base.OnFormClosing(e);
     }
 
