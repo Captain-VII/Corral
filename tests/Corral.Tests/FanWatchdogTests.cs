@@ -6,12 +6,14 @@ namespace Corral.Tests;
 /// <summary>Surveillant de la boucle de régulation : horloge simulée pour les règles, vraie horloge pour le fil de fond.</summary>
 public class FanWatchdogTests
 {
-    static readonly DateTime T0 = new(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+    // Horloge monotone : ticks de Stopwatch (la fréquence varie selon la machine, tout passe par S()).
+    static readonly long T0 = S(100);
+    static long S(double secondes) => (long)(secondes * Stopwatch.Frequency);
     static readonly TimeSpan Limite = TimeSpan.FromSeconds(5);
 
     sealed class Banc : IDisposable
     {
-        public DateTime Now = T0, Beat = T0;
+        public long Now = T0, Beat = T0;
         public int Stalls;
         public FanWatchdog Dog;
         // Période très longue : seul Check() fait avancer le surveillant, le fil ne se réveille pas pendant le test.
@@ -23,7 +25,7 @@ public class FanWatchdogTests
     public void BattementARecentQuaranteNeufDixiemesDeSecondeNeDeclenchePas()
     {
         using var b = new Banc();
-        b.Now = T0.AddSeconds(4.9);
+        b.Now = (T0 + S(4.9));
         b.Dog.Check();
         Assert.Equal(0, b.Stalls);
     }
@@ -32,7 +34,7 @@ public class FanWatchdogTests
     public void BattementAcinqSecondesPileNeDeclenchePas()
     {
         using var b = new Banc();
-        b.Now = T0.AddSeconds(5);
+        b.Now = (T0 + S(5));
         b.Dog.Check();
         Assert.Equal(0, b.Stalls);
     }
@@ -41,7 +43,7 @@ public class FanWatchdogTests
     public void BattementACinqVirguleUneSecondeDeclencheUneFois()
     {
         using var b = new Banc();
-        b.Now = T0.AddSeconds(5.1);
+        b.Now = (T0 + S(5.1));
         b.Dog.Check();
         Assert.Equal(1, b.Stalls);
     }
@@ -50,11 +52,11 @@ public class FanWatchdogTests
     public void DixControlesPendantLeBlocageNeDeclenchentQuUneFois()
     {
         using var b = new Banc();
-        b.Now = T0.AddSeconds(6);
+        b.Now = (T0 + S(6));
         for (var i = 0; i < 10; i++)
         {
             b.Dog.Check();
-            b.Now = b.Now.AddSeconds(1);
+            b.Now += S(1);
         }
         Assert.Equal(1, b.Stalls);
     }
@@ -63,16 +65,16 @@ public class FanWatchdogTests
     public void BlocageRepriseNouveauBlocageDeclenchentDeuxFois()
     {
         using var b = new Banc();
-        b.Now = T0.AddSeconds(6);
+        b.Now = (T0 + S(6));
         b.Dog.Check();
         Assert.Equal(1, b.Stalls);
 
         b.Beat = b.Now; // la boucle bat de nouveau
-        b.Now = b.Now.AddSeconds(1);
+        b.Now += S(1);
         b.Dog.Check();
         Assert.Equal(1, b.Stalls);
 
-        b.Now = b.Now.AddSeconds(6); // elle se bloque encore
+        b.Now += S(6); // elle se bloque encore
         b.Dog.Check();
         Assert.Equal(2, b.Stalls);
     }
@@ -81,7 +83,7 @@ public class FanWatchdogTests
     public void UnOnStallEnEchecNEstPasRejoueEnBoucle()
     {
         var n = 0;
-        using var dog = new FanWatchdog(() => T0, () => T0.AddSeconds(9), () => { n++; throw new InvalidOperationException("échec"); }, Limite, TimeSpan.FromHours(1));
+        using var dog = new FanWatchdog(() => T0, () => (T0 + S(9)), () => { n++; throw new InvalidOperationException("échec"); }, Limite, TimeSpan.FromHours(1));
         Assert.Throws<InvalidOperationException>(dog.Check);
         dog.Check();
         Assert.Equal(1, n);
@@ -94,7 +96,7 @@ public class FanWatchdogTests
     {
         var casse = true;
         var stalls = 0;
-        DateTime Lit(bool leve) => casse && leve ? throw new InvalidOperationException("illisible") : T0;
+        long Lit(bool leve) => casse && leve ? throw new InvalidOperationException("illisible") : T0;
         using var dog = new FanWatchdog(() => Lit(beatLeve), () => Lit(!beatLeve), () => stalls++, Limite, TimeSpan.FromHours(1));
 
         dog.Check();
@@ -114,7 +116,7 @@ public class FanWatchdogTests
         FanWatchdog? dog = null;
         using var pret = new ManualResetEventSlim(false);
         using var fini = new ManualResetEventSlim(false);
-        dog = new FanWatchdog(() => T0, () => T0.AddSeconds(60), () => { pret.Wait(); dog!.Dispose(); fini.Set(); },
+        dog = new FanWatchdog(() => T0, () => (T0 + S(60)), () => { pret.Wait(); dog!.Dispose(); fini.Set(); },
             Limite, TimeSpan.FromMilliseconds(20));
         pret.Set();
         Assert.True(fini.Wait(TimeSpan.FromSeconds(2)));
@@ -124,12 +126,49 @@ public class FanWatchdogTests
     }
 
     [Fact]
+    public void LeConstructeurRefuseLesDelegesNuls()
+    {
+        Assert.Throws<ArgumentNullException>(() => new FanWatchdog(null!, () => 0, () => { }, Limite));
+        Assert.Throws<ArgumentNullException>(() => new FanWatchdog(() => 0, null!, () => { }, Limite));
+        Assert.Throws<ArgumentNullException>(() => new FanWatchdog(() => 0, () => 0, null!, Limite));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1000)]
+    [InlineData(-1)] // Timeout.InfiniteTimeSpan
+    [InlineData(2_000_000_000)] // plus d'un jour : conversion en ticks hors de propos
+    public void LeConstructeurRefuseUneLimiteInvalide(long ms)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FanWatchdog(() => 0, () => 0, () => { }, TimeSpan.FromMilliseconds(ms)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1000)]
+    [InlineData(-1)] // Timeout.InfiniteTimeSpan
+    [InlineData(long.MaxValue / 20000)] // dépasse ce que Wait accepte
+    public void LeConstructeurRefuseUnePeriodeInvalide(long ms)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FanWatchdog(() => 0, () => 0, () => { }, Limite, TimeSpan.FromMilliseconds(ms)));
+    }
+
+    [Fact]
+    public void UneHorlogeQuiReculeNeDeclenchePas()
+    {
+        using var b = new Banc();
+        b.Now = T0 - S(60); // now < lastBeat : jamais un faux blocage
+        b.Dog.Check();
+        Assert.Equal(0, b.Stalls);
+    }
+
+    [Fact]
     public void LeFilDeFondDeclencheAvecLaVraieHorlogeEtSeTait()
     {
         var stalls = 0;
-        var beat = DateTime.UtcNow;
+        var beat = FanWatchdog.Timestamp();
         var sw = Stopwatch.StartNew();
-        using var dog = new FanWatchdog(() => beat, () => DateTime.UtcNow, () => Interlocked.Increment(ref stalls),
+        using var dog = new FanWatchdog(() => beat, () => FanWatchdog.Timestamp(), () => Interlocked.Increment(ref stalls),
             TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(50));
 
         // Personne ne bat : le surveillant doit déclencher une fois, sous 2 s.
@@ -145,7 +184,7 @@ public class FanWatchdogTests
     public void DisposeArreteLeFil()
     {
         var stalls = 0;
-        var dog = new FanWatchdog(() => T0, () => T0.AddSeconds(60), () => Interlocked.Increment(ref stalls),
+        var dog = new FanWatchdog(() => T0, () => (T0 + S(60)), () => Interlocked.Increment(ref stalls),
             Limite, TimeSpan.FromHours(1));
         Assert.True(dog.IsRunning);
         dog.Dispose();
@@ -157,7 +196,7 @@ public class FanWatchdogTests
     public void ApresDisposeLeFilNeDeclencheJamais()
     {
         var stalls = 0;
-        var dog = new FanWatchdog(() => T0, () => DateTime.UtcNow, () => Interlocked.Increment(ref stalls),
+        var dog = new FanWatchdog(() => T0, () => FanWatchdog.Timestamp(), () => Interlocked.Increment(ref stalls),
             TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(500));
         dog.Dispose(); // avant la première période
         Thread.Sleep(700);

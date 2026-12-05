@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Corral.Core;
 
 /// <summary>
@@ -6,13 +8,16 @@ namespace Corral.Core;
 /// par blocage, puis se réarme quand le battement revient.
 /// Il lit le battement par un délégué fourni à la construction : aucune méthode ne reçoit un battement de
 /// l'extérieur (jamais l'interface). Il couvre une boucle bloquée, pas un arrêt brutal du processus.
+/// Horloge monotone : <c>lastBeat</c> et <c>now</c> sont des ticks de <c>Stopwatch.GetTimestamp()</c> (voir <see cref="Timestamp"/>).
+/// Un réglage de l'heure système ne peut ni masquer un blocage ni en inventer un. L'appelant (M4b, la boucle) doit
+/// fournir un <c>lastBeat</c> pris sur cette même source : un battement daté avec <c>DateTime</c> n'aurait aucun sens ici.
 /// </summary>
 internal sealed class FanWatchdog : IDisposable
 {
-    readonly Func<DateTime> _lastBeat;
-    readonly Func<DateTime> _now;
+    readonly Func<long> _lastBeat;
+    readonly Func<long> _now;
     readonly Action _onStall;
-    readonly TimeSpan _limit;
+    readonly long _limitTicks;
     readonly TimeSpan _period;
     readonly ManualResetEventSlim _stop = new(false);
     readonly Thread _thread;
@@ -20,16 +25,27 @@ internal sealed class FanWatchdog : IDisposable
     bool _stalled;
 
     /// <param name="period">Période du fil de fond (1 s par défaut ; réduite seulement par les tests).</param>
-    public FanWatchdog(Func<DateTime> lastBeat, Func<DateTime> now, Action onStall, TimeSpan limit, TimeSpan? period = null)
+    public FanWatchdog(Func<long> lastBeat, Func<long> now, Action onStall, TimeSpan limit, TimeSpan? period = null)
     {
+        // Refus avant de démarrer le fil : un surveillant mal réglé (limite nulle, période infinie) ne doit pas exister.
+        ArgumentNullException.ThrowIfNull(lastBeat);
+        ArgumentNullException.ThrowIfNull(now);
+        ArgumentNullException.ThrowIfNull(onStall);
+        var p = period ?? TimeSpan.FromSeconds(1);
+        if (limit <= TimeSpan.Zero || limit > TimeSpan.FromDays(1)) throw new ArgumentOutOfRangeException(nameof(limit), limit, "Limite strictement positive (un jour au plus) requise.");
+        if (p <= TimeSpan.Zero || p.TotalMilliseconds > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(period), p, "Période strictement positive et finie requise.");
+
         _lastBeat = lastBeat;
         _now = now;
         _onStall = onStall;
-        _limit = limit;
-        _period = period ?? TimeSpan.FromSeconds(1);
+        _limitTicks = (long)(limit.TotalSeconds * Stopwatch.Frequency);
+        _period = p;
         _thread = new Thread(Run) { IsBackground = true, Name = "Corral.FanWatchdog" };
         _thread.Start();
     }
+
+    /// <summary>Horloge monotone à utiliser pour <c>now</c> et pour dater chaque battement.</summary>
+    public static long Timestamp() => Stopwatch.GetTimestamp();
 
     /// <summary>Vrai si le fil de fond tourne encore.</summary>
     internal bool IsRunning => _thread.IsAlive;
@@ -40,7 +56,7 @@ internal sealed class FanWatchdog : IDisposable
         lock (_gate)
         {
             bool late;
-            try { late = _now() - _lastBeat() > _limit; }
+            try { late = _now() - _lastBeat() > _limitTicks; }
             catch (Exception ex) { Log.Error("Surveillant des ventilateurs : battement illisible", ex); late = true; } // on ne peut plus garantir la boucle : rendre la main
             if (!late)
             {
@@ -55,10 +71,18 @@ internal sealed class FanWatchdog : IDisposable
 
     void Run()
     {
-        while (!_stop.Wait(_period))
+        // Aucune exception ne doit sortir du fil (elle arrêterait le processus) : ni de l'attente, ni d'un contrôle.
+        try
         {
-            try { Check(); }
-            catch { /* un délégué en échec ne doit pas tuer le surveillant */ }
+            while (!_stop.Wait(_period))
+            {
+                try { Check(); }
+                catch { /* un délégué en échec ne doit pas tuer le surveillant */ }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Surveillant des ventilateurs : le fil s'arrête", ex);
         }
     }
 
