@@ -14,7 +14,8 @@ public readonly record struct FanCall<T>(FanCallStatus Status, T? Value);
 internal sealed class FanIo
 {
     /// <summary>Vrai après un dépassement : l'appareil est hors service.</summary>
-    public bool Stuck { get; private set; }
+    public bool Stuck => _stuck;
+    volatile bool _stuck; // lu par d'autres fils (surveillant, état) : doit être visible tout de suite
 
     public FanCall<T> Call<T>(Func<T> function, TimeSpan limit)
     {
@@ -26,7 +27,7 @@ internal sealed class FanIo
         {
             if (!task.Wait(limit))
             {
-                Stuck = true;
+                _stuck = true;
                 return new FanCall<T>(FanCallStatus.TimedOut, default);
             }
             return new FanCall<T>(FanCallStatus.Ok, task.Result);
