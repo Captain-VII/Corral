@@ -15,6 +15,7 @@ Utilisez « Règles imposées » pour fournir les règles.
 Prend effet au redémarrage du service Corral ou du PC.</string>
       <string id="SUPPORTED_Corral23">Corral 2.3 ou version ultérieure</string>
       <string id="SUPPORTED_Corral31">Corral 3.1 ou version ultérieure</string>
+      <string id="SUPPORTED_Corral39">Corral 3.9 ou version ultérieure</string>
       <string id="AllowStandardUsers">Autoriser les comptes standard à modifier les réglages</string>
       <string id="AllowStandardUsers_Help">Par défaut, seuls les administrateurs du PC (y compris sans élévation UAC) peuvent modifier les règles, ProBalance, le Mode Jeu et les optimisations, changer la priorité d'un processus ou mettre Corral en pause. Les comptes standard consultent l'interface en lecture seule : le service agit avec les droits du système sur les processus de toutes les sessions, et un compte standard ne doit pas pouvoir s'en servir contre les programmes des autres utilisateurs.
 
@@ -44,6 +45,8 @@ Les variables d'environnement sont acceptées (%ProgramData%…).</string>
       <string id="DisableProcessTermination_Help">Si vous activez ce paramètre, la commande « Terminer le processus » de Corral est refusée.</string>
       <string id="DisableStartupManager">Interdire la gestion des programmes au démarrage</string>
       <string id="DisableStartupManager_Help">Si vous activez ce paramètre, la page Démarrage de Corral est en lecture seule.</string>
+      <string id="DisableFanControl">Interdire le pilotage des ventilateurs</string>
+      <string id="DisableFanControl_Help">Si vous activez ce paramètre, Corral ne règle jamais la vitesse des ventilateurs et rend la main à la carte s'il la réglait. La valeur est relue en permanence. Si vous ne configurez pas ce paramètre, le pilotage est permis mais reste éteint tant qu'un administrateur du PC ne l'allume pas.</string>
     </stringTable>
     <presentationTable>
       <presentation id="FleetConfig">

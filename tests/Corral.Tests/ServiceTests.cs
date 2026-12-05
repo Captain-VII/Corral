@@ -585,7 +585,7 @@ public class PolicyTests
         var admx = System.Xml.Linq.XDocument.Load(Path.Combine(folder, "Corral.admx"));
         var valueNames = admx.Descendants().Select(e => (string?)e.Attribute("valueName")).Where(v => v != null).ToHashSet();
         // Chaque valeur lue par Policies.Read a sa stratégie
-        foreach (var name in new[] { "LockSettings", "DisableUpdates", "ProBalance", "RulesFile", "DisableProcessTermination", "DisableStartupManager", "ConfigFile", "ConfigPublicKey", "AllowStandardUsers" })
+        foreach (var name in new[] { "LockSettings", "DisableUpdates", "ProBalance", "RulesFile", "DisableProcessTermination", "DisableStartupManager", "ConfigFile", "ConfigPublicKey", "AllowStandardUsers", "DisableFanControl" })
             Assert.Contains(name, valueNames);
         Assert.All(admx.Descendants().Select(e => (string?)e.Attribute("key")).Where(k => k != null), k => Assert.Equal(Policies.KeyPath, k));
 
