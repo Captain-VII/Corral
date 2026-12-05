@@ -81,12 +81,12 @@ public class FanIoTests
         var dev = Carte();
         io.Call(() => dev.Sample(), Limite); // échauffement du pool de fils
 
-        int avant = Process.GetCurrentProcess().Threads.Count;
+        // Les fils distincts qui ont servi, et non le compteur du processus : les autres classes de test tournent en parallèle.
+        var fils = new HashSet<int>();
         for (int i = 0; i < 1000; i++)
-            Assert.Equal(FanCallStatus.Ok, io.Call(() => dev.Sample(), Limite).Status);
-        int apres = Process.GetCurrentProcess().Threads.Count;
+            Assert.Equal(FanCallStatus.Ok, io.Call(() => { fils.Add(Environment.CurrentManagedThreadId); return dev.Sample(); }, Limite).Status);
 
-        Assert.True(Math.Abs(apres - avant) <= 5, $"fils : {avant} avant, {apres} après");
+        Assert.True(fils.Count <= 10, $"{fils.Count} fils distincts pour 1000 appels de suite");
         Assert.Equal(1001, dev.Journal.Count);
     }
 

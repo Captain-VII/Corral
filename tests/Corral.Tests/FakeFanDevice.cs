@@ -12,7 +12,7 @@ internal sealed class FakeFanDevice : IFanDevice
     public List<string> Journal { get; } = new();
 
     public string? OpenResult { get; set; }
-    public FanOrigin? Origin { get; set; } = new(FanDeviceKind.Gpu, 0, FanOriginMode.Automatic, 0);
+    public IReadOnlyList<FanOrigin>? Origins { get; set; } = new[] { new FanOrigin(FanDeviceKind.Gpu, 0, FanOriginMode.Automatic, 0) };
     public FanSample? Reading { get; set; }
     public bool SetPercentResult { get; set; } = true;
     public bool RestoreResult { get; set; } = true;
@@ -42,10 +42,10 @@ internal sealed class FakeFanDevice : IFanDevice
         return OpenResult;
     }
 
-    public FanOrigin? ReadOrigin()
+    public IReadOnlyList<FanOrigin>? ReadOrigins()
     {
-        Enter("ReadOrigin");
-        return Origin;
+        Enter("ReadOrigins");
+        return Origins;
     }
 
     public FanSample? Sample()
@@ -60,7 +60,7 @@ internal sealed class FakeFanDevice : IFanDevice
         return SetPercentResult;
     }
 
-    public bool Restore(FanOrigin? origin)
+    public bool Restore(IReadOnlyList<FanOrigin>? origins)
     {
         Enter("Restore");
         RestoreCount++;

@@ -12,7 +12,7 @@ public enum FanOriginMode { Automatic = 0, Manual }
 /// <summary>Fiche d'origine d'un ventilateur, rangée avant la première écriture. Que des énumérations et des octets.</summary>
 public sealed record FanOrigin(FanDeviceKind Device, byte Index, FanOriginMode Mode, byte Value);
 
-/// <summary>Une lecture : températures brutes (°C, avant tout filtre) et vitesse de chaque ventilateur (%).</summary>
+/// <summary>Une lecture : températures brutes (°C, avant tout filtre ; NaN = capteur illisible) et vitesse de chaque ventilateur (%).</summary>
 public sealed record FanSample(IReadOnlyList<double> TempsC, IReadOnlyList<int> FanPercents);
 
 /// <summary>
@@ -24,8 +24,8 @@ internal interface IFanDevice : IDisposable
     /// <summary>Ouvre l'appareil. Renvoie le motif de refus, ou null si tout est prêt.</summary>
     string? Open();
 
-    /// <summary>Origine à enregistrer avant la première écriture, ou null si elle est inconnue.</summary>
-    FanOrigin? ReadOrigin();
+    /// <summary>Origine de CHAQUE ventilateur, à enregistrer avant la première écriture ; null si elle est inconnue.</summary>
+    IReadOnlyList<FanOrigin>? ReadOrigins();
 
     /// <summary>Lecture courante, ou null si elle n'est pas disponible.</summary>
     FanSample? Sample();
@@ -33,6 +33,6 @@ internal interface IFanDevice : IDisposable
     /// <summary>Règle la vitesse (%) de tous les ventilateurs. Renvoie faux si l'écriture a échoué.</summary>
     bool SetPercent(int percent);
 
-    /// <summary>Rend la main à l'origine donnée. Origine inconnue (null) = l'état le plus sûr pour l'appareil.</summary>
-    bool Restore(FanOrigin? origin);
+    /// <summary>Rend la main à l'origine de chaque ventilateur. Origine inconnue (null) = l'état le plus sûr pour l'appareil.</summary>
+    bool Restore(IReadOnlyList<FanOrigin>? origins);
 }
