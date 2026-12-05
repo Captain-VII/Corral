@@ -216,8 +216,7 @@ public sealed partial class MainForm : Form
             RefreshStats(); // frise des 24 h : l'heure a pu changer
         else if (title == "Processus" && lastSnapshot != null)
             ApplySnapshot(lastSnapshot);
-        gpuTimer.Enabled = title == "Refroidissement"; // la carte n'est lue que page ouverte
-        if (gpuTimer.Enabled)
+        if (title == "Refroidissement") // la carte est lue en continu (gpuTimer) : ici seulement pour ne pas attendre 2 s
         {
             RefreshCoolingPlan();
             RefreshGpu();

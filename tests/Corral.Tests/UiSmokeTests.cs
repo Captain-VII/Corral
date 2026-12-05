@@ -262,6 +262,33 @@ public class UiSmokeTests
         try { Directory.Delete(dir, true); } catch { }
     }
 
+    [Fact]
+    public void GpuReadingsFeedTheFanCharts()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralGpuCharts_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings();
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            var since = DateTime.UtcNow.AddMinutes(-1);
+
+            form.ShowGpu(new GpuReading("Carte de test", 61, new[] { 38, 45 }));
+            Assert.Equal(61, Assert.Single(form.GpuTempHistory.Since(since)).Value);
+            Assert.Equal(45, Assert.Single(form.GpuFanHistory.Since(since)).Value); // le ventilateur le plus rapide
+            Assert.Contains(All(form).OfType<Label>(), l => l.Text.EndsWith("Carte de test"));
+            Assert.Contains(All(form).OfType<MiniChart>(), c => c.Caption == "38 % · 45 %");
+
+            form.ShowGpu(null);                                               // NVML absent : rien n'est ajouté
+            form.ShowGpu(new GpuReading("Carte de test", 62, Array.Empty<int>())); // vitesse non lue : seule la température
+            Assert.Equal(2, form.GpuTempHistory.Since(since).Count);
+            Assert.Single(form.GpuFanHistory.Since(since));
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
     sealed class NoPower : IPowerPlanApi
     {
         public Guid? GetActive() => null;

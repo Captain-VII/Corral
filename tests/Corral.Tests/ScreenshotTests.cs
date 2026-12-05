@@ -63,6 +63,9 @@ public class ScreenshotTests
                     form.NetworkReceivedHistory.Add(start.AddSeconds(s), down);
                     form.NetworkSentHistory.Add(start.AddSeconds(s), up);
                     form.NetworkHistory.Add(start.AddSeconds(s), down + up);
+                    double gpuTemp = s is > 150 and < 190 ? 72 + rnd.NextDouble() * 3 : 44 + 3 * Math.Sin(s / 25.0);
+                    form.GpuTempHistory.Add(start.AddSeconds(s), gpuTemp);
+                    form.GpuFanHistory.Add(start.AddSeconds(s), gpuTemp > 60 ? 58 : 32);
                     form.TopUsage.Add(start.AddSeconds(s), new[]
                     {
                         new ProcessRow(1, "jeu", s is > 150 and < 190 ? 70 : 8, 6L << 30, null, false, IoBytesPerSec: 700L << 10, Gpu: s is > 150 and < 190 ? 84 : 3),
@@ -95,7 +98,7 @@ public class ScreenshotTests
                 Log.Info("chrome (1234) : règle « chrome* » → priorité BelowNormal", LogCategory.Rule);
                 Log.Info("ProBalance : jeu (4321) abaissé (CPU système 91%)", LogCategory.ProBalance);
                 Log.Warn("powercfg : délai dépassé", LogCategory.Power);
-                foreach (var page in new[] { "Règles", "ProBalance", "Mode Jeu", "Optimisations", "Démarrage", "Options", "Journal" })
+                foreach (var page in new[] { "Refroidissement", "Règles", "ProBalance", "Mode Jeu", "Optimisations", "Démarrage", "Options", "Journal" })
                 {
                     form.ShowPage(page);
                     Pump(400);

@@ -9,9 +9,13 @@ public sealed partial class MainForm
     readonly Dictionary<CoolingProfile, Label> coolingTitles = new();
     readonly ModernButton coolingNone = new(Tr("Aucun", "None"));
     readonly Label coolingActive = new() { AutoSize = true, Font = Ui.Strong, Margin = new Padding(0, 6, 0, 0) };
-    readonly Label coolingGpuTemp = new() { AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
-    readonly Label coolingGpuFan = new() { AutoSize = true, Margin = new Padding(0, 2, 0, 0) };
-    // Lecture de la carte toutes les 2 s, page ouverte seulement (NVML est interrogé hors du thread d'interface)
+    readonly Label coolingGpuTemp = new() { AutoSize = true, Margin = new Padding(0, 2, 0, 6) };
+    readonly MiniChart gpuTempChart = new() { Title = Tr("Température de la carte", "Graphics card temperature"), Format = v => $"{v:0} °C", Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 0) };
+    readonly MiniChart gpuFanChart = new() { Title = Tr("Ventilateurs de la carte", "Graphics card fans"), Dock = DockStyle.Fill, Margin = new Padding(0) };
+    // 5 dernières minutes ; la vitesse retenue est celle du ventilateur le plus rapide, le détail est sous la courbe
+    internal readonly CpuHistory GpuTempHistory = new(TimeSpan.FromMinutes(5), FanCurves.MaxValidC);
+    internal readonly CpuHistory GpuFanHistory = new(TimeSpan.FromMinutes(5));
+    // Lecture de la carte toutes les 2 s tant que la fenêtre est visible (NVML est interrogé hors du thread d'interface)
     readonly System.Windows.Forms.Timer gpuTimer = new() { Interval = 2000 };
     // Le plan est lu après un choix : le service l'applique de son côté, pas toujours avant la lecture
     readonly System.Windows.Forms.Timer coolingRefresh = new() { Interval = 1500 };
@@ -47,14 +51,21 @@ public sealed partial class MainForm
         var plans = new Card(Rows(tiles, none), Tr("Plan de refroidissement", "Cooling plan"));
 
         var presets = string.Join(", ", Enum.GetValues<FanPreset>().Select(FanPresetName));
+        var gpuCharts = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Height = 110, Dock = DockStyle.Fill, Margin = new Padding(0) };
+        gpuCharts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        gpuCharts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        gpuCharts.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        gpuCharts.Controls.Add(gpuTempChart, 0, 0);
+        gpuCharts.Controls.Add(gpuFanChart, 1, 0);
         var curves = new Card(Rows(
             coolingGpuTemp,
-            coolingGpuFan,
+            gpuCharts,
             new Label { Text = Tr("Préréglages prévus : ", "Planned presets: ") + presets, AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(0, 10, 0, 0) },
             new Label { Text = Tr("Pilotage des ventilateurs : bientôt", "Fan control: coming soon"), AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(0, 6, 0, 0) }),
             Tr("Courbes des ventilateurs", "Fan curves"));
 
-        gpuTimer.Tick += (_, _) => { if (Visible && currentPage == "Refroidissement") RefreshGpu(); };
+        gpuTimer.Tick += (_, _) => { if (Visible && WindowState != FormWindowState.Minimized) RefreshGpu(); };
+        gpuTimer.Start();
         coolingRefresh.Tick += (_, _) => { coolingRefresh.Stop(); RefreshCoolingPlan(); };
 
         var stack = new CardStack();
@@ -113,19 +124,26 @@ public sealed partial class MainForm
         }, TaskScheduler.Default);
     }
 
-    /// <summary>Affiche la lecture ; null (« indisponible ») si la carte ou NVML manque.</summary>
-    void ShowGpu(GpuReading? reading)
+    /// <summary>Ajoute la lecture aux courbes ; null (« indisponible ») si la carte ou NVML manque : la courbe s'interrompt.</summary>
+    internal void ShowGpu(GpuReading? reading)
     {
         gpuBusy = false;
+        var now = DateTime.UtcNow;
         if (reading is null)
+            coolingGpuTemp.Text = Tr("Carte graphique NVIDIA : indisponible", "NVIDIA graphics card: unavailable");
+        else
         {
-            coolingGpuTemp.Text = Tr("Température de la carte : indisponible", "Graphics card temperature: unavailable");
-            coolingGpuFan.Text = Tr("Ventilateurs de la carte : indisponible", "Graphics card fans: unavailable");
-            return;
+            coolingGpuTemp.Text = Tr("Carte graphique : ", "Graphics card: ") + reading.Name;
+            GpuTempHistory.Add(now, reading.TempC);
+            if (reading.FanPercents.Count > 0)
+                GpuFanHistory.Add(now, reading.FanPercents.Max());
+            gpuFanChart.Caption = reading.FanPercents.Count == 0 ? Tr("Vitesse non lue", "Speed not read")
+                : reading.FanPercents.Count == 1 ? null
+                : string.Join(" · ", reading.FanPercents.Select(f => $"{f} %"));
         }
-        coolingGpuTemp.Text = Tr("Température de la carte : ", "Graphics card temperature: ") + $"{reading.TempC} °C";
-        string fans = reading.FanPercents.Count == 0 ? Tr("non lus", "not read") : string.Join(" · ", reading.FanPercents.Select(f => $"{f} %"));
-        coolingGpuFan.Text = Tr("Ventilateurs de la carte : ", "Graphics card fans: ") + fans;
+        var from = now - gpuTempChart.Range;
+        gpuTempChart.SetData(GpuTempHistory.Since(from));
+        gpuFanChart.SetData(GpuFanHistory.Since(from));
     }
 
     static string CoolingName(CoolingProfile profile) => profile switch
