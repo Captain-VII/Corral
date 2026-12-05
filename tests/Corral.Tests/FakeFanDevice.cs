@@ -19,6 +19,7 @@ internal sealed class FakeFanDevice : IFanDevice
     public ManualResetEventSlim AppelTermine { get; } = new(false);
 
     public string? OpenResult { get; set; }
+    public int Floor { get; set; } = FanCurves.FloorPercent;
     public IReadOnlyList<FanOrigin>? Origins { get; set; } = new[] { new FanOrigin(FanDeviceKind.Gpu, 0, FanOriginMode.Automatic, 0) };
     public FanSample? Reading { get; set; }
     public bool SetPercentResult { get; set; } = true;

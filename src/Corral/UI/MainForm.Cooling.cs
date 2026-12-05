@@ -78,7 +78,7 @@ public sealed partial class MainForm
             fanState,
             fanRow,
             new Label { Text = Tr("Automatique : la carte règle seule ses ventilateurs. Les autres choix suivent la température : jamais sous 20 %, 100 % dès 83 °C. Corral rend la main à la carte à l'arrêt, en veille, ou si un autre logiciel (MSI Afterburner) règle les ventilateurs.",
-                "Automatic: the card sets its own fan speed. The other choices follow the temperature: never below 20%, 100% from 83 °C. Corral hands control back to the card when it stops, during sleep, or if another program (MSI Afterburner) sets the fans."),
+                "Automatic: the card sets its own fan speed. The other choices follow the temperature: never below 20% or the card's minimum, 100% from 83 °C. Corral hands control back to the card when it stops, during sleep, or if another program (MSI Afterburner) sets the fans."),
                 AutoSize = true, MaximumSize = new Size(640, 0), Tag = Theme.HintTag, Margin = new Padding(0, 2, 0, 0) }),
             Tr("Ventilateurs de la carte graphique", "Graphics card fans"));
         ShowFan(FanView.Unknown);

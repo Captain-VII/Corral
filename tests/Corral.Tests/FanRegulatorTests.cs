@@ -656,6 +656,45 @@ public class FanRegulatorTests : IDisposable
     }
 
     [Fact]
+    public void LaConsigneNeDescendPasSousLeMinimumDeLaCarte()
+    {
+        // Mesure réelle (RTX 5070 Ti, minimum 30 %) : Silencieux demandait 20 %, la carte tenait 32 %, Corral rendait la main.
+        var b = Nouveau();
+        b.Faux.Floor = 45;
+        b.Faux.Reading = Lecture(60, vitesse: 46);
+        b.Reg.Apply(FanChoice.Quiet);   // 38 % à 60 °C
+        b.Tick();
+        b.Tick(5);
+        b.Ticks(5);
+
+        Assert.Equal(new[] { "SetPercent:45" }, b.Appels.Where(a => a.StartsWith("SetPercent", StringComparison.Ordinal)));
+        Assert.Equal(0, b.Nb("Restore"));
+        Assert.Equal("actif : 45 %", b.Reg.Status.Reason);
+    }
+
+    [Fact]
+    public void UneMonteeLenteVersLaConsigneNeRendPasLaMain()
+    {
+        // Mesure réelle (RTX 5070 Ti) : 32 → 100 % passe par 85, 87, 89 entre 5 et 7 s après l'écriture.
+        var b = Nouveau();
+        b.Engage();
+        b.Faux.Reading = Lecture(60, vitesse: 20);
+        b.Tick(5);
+        foreach (int v in new[] { 22, 24, 26, 28, 30, 38 })
+        {
+            b.Faux.Reading = Lecture(60, vitesse: v);
+            b.Tick();
+        }
+        Assert.Equal(0, b.Nb("Restore"));
+
+        b.Faux.Reading = Lecture(60, vitesse: 20);   // puis un écart qui ne se réduit plus : trois relectures et rendu
+        b.Ticks(2);
+        Assert.Equal(0, b.Nb("Restore"));
+        b.Tick();
+        Assert.Equal(1, b.Nb("Restore"));
+    }
+
+    [Fact]
     public void DeuxEcartsPuisUnBonNeFontRien()
     {
         var b = Nouveau();

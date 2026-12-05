@@ -94,7 +94,7 @@
   "Aujourd'hui": "Today",
   "Automatique": "Automatic",
   "Automatique (Windows)": "Automatic (Windows)",
-  "Automatique : la carte règle seule ses ventilateurs. Les autres choix suivent la température : jamais sous 20\u00A0%, 100\u00A0% dès 83\u00A0°C. Corral rend la main à la carte à l'arrêt, en veille, ou si un autre logiciel (MSI Afterburner) règle les ventilateurs.": "Automatic: the card sets its own fan speed. The other choices follow the temperature: never below 20%, 100% from 83\u00A0°C. Corral hands control back to the card when it stops, during sleep, or if another program (MSI Afterburner) sets the fans.",
+  "Automatique : la carte règle seule ses ventilateurs. Les autres choix suivent la température : jamais sous 20\u00A0%, 100\u00A0% dès 83\u00A0°C. Corral rend la main à la carte à l'arrêt, en veille, ou si un autre logiciel (MSI Afterburner) règle les ventilateurs.": "Automatic: the card sets its own fan speed. The other choices follow the temperature: never below 20% or the card's minimum, 100% from 83\u00A0°C. Corral hands control back to the card when it stops, during sleep, or if another program (MSI Afterburner) sets the fans.",
   "Automatisations": "Automations",
   "Autres réglages": "Other settings",
   "Avancé": "Advanced",
