@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 3.9.0
+
+- **Vous réglez la vitesse des ventilateurs de la carte graphique.** Avec une carte NVIDIA, la page Refroidissement propose cinq choix : Automatique, Silencieux, Équilibré, Performance et Plein régime. Hors Automatique, la vitesse suit la température, jamais sous 20 % ni sous le minimum de la carte, et passe à 100 % dès 83 °C. Le réglage demande le service Corral (installation MSI) et un compte administrateur.
+- **Corral rend la main à la carte dès qu'il le faut.** Il la rend quand le service s'arrête, pendant la veille, quand MSI Afterburner est ouvert, ou quand la vitesse relue ne suit pas la consigne. Après un plantage, Windows relance le service en 5 secondes, et Corral rend alors la main à la carte. Le choix revient à Automatique après un redémarrage du service ou du PC.
+- **Température et vitesse des ventilateurs en courbes.** La page Refroidissement trace les 5 dernières minutes de la carte graphique, tant que la fenêtre est ouverte.
+- **Nouvelle stratégie de groupe : interdire le pilotage des ventilateurs** (`DisableFanControl`). Elle est prise en compte sans redémarrer le service, et Corral rend alors la main à la carte.
+- **Le verrou des réglages couvre le Mode Jeu.** Le menu, le raccourci et les boutons sont refusés sous verrou, comme le choix du Refroidissement dans la zone de notification. Sous verrou, les libellés ne sont plus grisés : seules les commandes le sont, avec un cadenas. Sur la page Règles, sélectionner une règle ne réactive plus les boutons verrouillés.
+
 ## 3.8.0
 
 - **Une interface refaite.** La barre latérale range Corral en sept sections, avec Réglages épinglé en bas. Mettre en pause et Mode Jeu sont dans l'en-tête de chaque page, et chaque page a un court sous-titre. Boutons plus grands (44 px), contrastes et marges revus, et les textes ne sont plus coupés en 1280 × 800.

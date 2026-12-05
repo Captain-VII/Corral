@@ -57,6 +57,7 @@ La configuration et le journal sont dans `%ProgramData%\Corral\` avec le MSI, da
   | Désactiver les mises à jour | `DisableUpdates` = 1 | Les versions sont déployées par l'équipe informatique |
   | Interdire de terminer des processus | `DisableProcessTermination` = 1 | |
   | Interdire la gestion du démarrage | `DisableStartupManager` = 1 | Page Démarrage en lecture seule |
+  | Interdire le pilotage des ventilateurs | `DisableFanControl` = 1 | Corral ne règle plus les ventilateurs et rend la main à la carte, sans redémarrer le service |
   | Configuration de parc signée | `ConfigFile` = chemin, partage ou https ; `ConfigPublicKey` = clé publique | Voir ci-dessous |
 
   Les stratégies sont lues au démarrage du service.
