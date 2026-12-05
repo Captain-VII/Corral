@@ -13,6 +13,7 @@
       <definition name="SUPPORTED_Corral21" displayName="$(string.SUPPORTED_Corral21)" />
       <definition name="SUPPORTED_Corral23" displayName="$(string.SUPPORTED_Corral23)" />
       <definition name="SUPPORTED_Corral31" displayName="$(string.SUPPORTED_Corral31)" />
+      <definition name="SUPPORTED_Corral39" displayName="$(string.SUPPORTED_Corral39)" />
     </definitions>
   </supportedOn>
   <categories>
@@ -75,6 +76,13 @@
             key="SOFTWARE\Policies\Corral" valueName="AllowStandardUsers">
       <parentCategory ref="Corral" />
       <supportedOn ref="SUPPORTED_Corral31" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableFanControl" class="Machine" displayName="$(string.DisableFanControl)" explainText="$(string.DisableFanControl_Help)"
+            key="SOFTWARE\Policies\Corral" valueName="DisableFanControl">
+      <parentCategory ref="Corral" />
+      <supportedOn ref="SUPPORTED_Corral39" />
       <enabledValue><decimal value="1" /></enabledValue>
       <disabledValue><decimal value="0" /></disabledValue>
     </policy>
