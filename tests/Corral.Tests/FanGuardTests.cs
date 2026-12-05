@@ -208,6 +208,50 @@ public class FanGuardTests
         Assert.Equal(FanReason.Recovering, g.Decide(new[] { R(65) }).Reason);
     }
 
+    // Relecture PR-1
+    [Fact]
+    public void PreregalgeNonDefiniRefuse()
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new FanGuard((FanPreset)99));
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void SeuilNonFiniVerrouneAu100(double seuil)
+    {
+        var g = new FanGuard(Q);
+        Assert.Equal(100, Tick(g, 50, seuil));
+        Assert.Equal(100, Tick(g, 30, seuil));   // jamais relâché
+    }
+
+    [Fact]
+    public void TickPerduPuisBonDonneLaCourbeToutDeSuite()
+        => Assert.Equal(new int?[] { null, 45 }, Suite(Q, L, 65));
+
+    [Fact]
+    public void DeuxPerdusPuisTroisBons()
+        => Assert.Equal(new int?[] { null, null, null, null, 45 }, Suite(Q, L, L, 65, 65, 65));
+
+    [Fact]
+    public void VerrouTenuQuandSaLectureDevientIllisible()
+    {
+        var g = new FanGuard(Q);
+        Assert.Equal(100, g.Decide(new[] { R(84.0), R(60.0, 85) }).Percent);
+        Assert.Equal(100, g.Decide(new[] { R(null), R(60.0, 85) }).Percent);   // illisible ne vaut pas redescendue
+        Assert.Equal(100, g.Decide(new[] { R(80.0), R(60.0, 85) }).Percent);
+        Assert.NotEqual(100, g.Decide(new[] { R(79.9), R(60.0, 85) }).Percent);
+    }
+
+    [Fact]
+    public void PendantLaRepriseUneLectureChaudeRendNull()
+    {
+        var g = new FanGuard(Q);
+        Tick(g, L); Tick(g, L);
+        Assert.Null(Tick(g, 90));
+        Assert.Null(Tick(g, 90));
+        Assert.Equal(100, Tick(g, 90));
+    }
+
     // Garde-fou pur : aucune dépendance au système, au journal ni à l'heure
     [Fact]
     public void LeFichierSourceResteDeLaLogiquePure()

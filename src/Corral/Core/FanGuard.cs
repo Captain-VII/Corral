@@ -27,6 +27,7 @@ internal sealed record FanDecision(int? Percent, FanReason Reason);
 /// Cerveau pur du pilotage des ventilateurs : plancher, seuils de surchauffe sur la température brute et
 /// tolérance aux capteurs aberrants. Ni matériel, ni fichier, ni horloge ; un appel de <see cref="Decide"/> par tick.
 /// Pas thread-safe : un seul appelant (la boucle de régulation).
+/// Changer de préréglage impose un nouveau <see cref="FanGuard"/> (le verrou de surchauffe est alors effacé).
 /// </summary>
 internal sealed class FanGuard
 {
@@ -44,10 +45,17 @@ internal sealed class FanGuard
 
     public FanGuard(FanPreset preset)
     {
+        if (!Enum.IsDefined(preset))
+            throw new ArgumentOutOfRangeException(nameof(preset));
         _preset = preset;
         _follower = new FanCurveFollower(preset);
     }
 
+    /// <summary>
+    /// Décision pour ce tick. Les positions de la liste <paramref name="temps"/> doivent être stables d'un tick à
+    /// l'autre (même longueur, même ordre : une lecture absente s'écrit <c>TempC = null</c>, jamais en retirant
+    /// l'élément), car le verrou de surchauffe est suivi par position.
+    /// </summary>
     public FanDecision Decide(IReadOnlyList<TempReading> temps)
     {
         if (_preset == FanPreset.FullSpeed)
@@ -93,6 +101,7 @@ internal sealed class FanGuard
     }
 
     // Pose le verrou sur toute lecture plausible >= son seuil ; le lève, lecture par lecture, sous seuil - marge.
+    // Un seuil non fini (NaN, ±∞) échoue vers le haut : verrou posé, jamais levé.
     // Une lecture devenue illisible garde son verrou (le cas se rouvre avec la carte mère).
     void UpdateLock(IReadOnlyList<TempReading> temps)
     {
@@ -100,9 +109,10 @@ internal sealed class FanGuard
         {
             if (temps[i].TempC is not double t || !FanCurves.IsPlausible(t))
                 continue;
-            if (t >= temps[i].OverheatC)
+            double seuil = temps[i].OverheatC;
+            if (!double.IsFinite(seuil) || t >= seuil)
                 _locked.Add(i);
-            else if (t < temps[i].OverheatC - FanCurves.OverheatReleaseMarginC)
+            else if (t < seuil - FanCurves.OverheatReleaseMarginC)
                 _locked.Remove(i);
         }
     }
