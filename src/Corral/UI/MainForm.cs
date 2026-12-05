@@ -141,22 +141,22 @@ public sealed partial class MainForm : Form
     {
         page.Dock = DockStyle.Fill;
         page.Visible = false;
-        if (Policies.Current.Locks(title, settings))
+        if (Locked(title))
         {
             // Réglages imposés par l'organisation : visibles mais en lecture seule
-            foreach (Control c in page.Controls)
-                c.Enabled = false;
-            page.Controls.Add(new Label
+            LockControls(page);
+            // Cadenas en glyphe de la police d'icônes : un emoji s'affiche en carré vide sous GDI
+            var banner = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 8, 0, 0) }; // la page a déjà sa marge
+            banner.Controls.Add(new Label { Text = "", Font = Ui.Icons, AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(0, 0, 8, 0) });
+            banner.Controls.Add(new Label
             {
                 Text = Policies.StandardUser && !Policies.Current.LockSettings
-                    ? Tr("🔒 Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.", "🔒 Restricted to administrators of this PC: these settings are read-only.")
-                    : Tr("🔒 Géré par votre organisation : ces réglages sont en lecture seule.", "🔒 Managed by your organization: these settings are read-only."),
-                Dock = DockStyle.Top,
-                AutoSize = false,
-                Height = 30,
+                    ? Tr("Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.", "Restricted to administrators of this PC: these settings are read-only.")
+                    : Tr("Géré par votre organisation : ces réglages sont en lecture seule.", "Managed by your organization: these settings are read-only."),
+                AutoSize = true,
                 Tag = Theme.HintTag,
-                Padding = new Padding(28, 8, 0, 0),
             });
+            page.Controls.Add(banner);
         }
         pageHost.Controls.Add(page);
         pages.Add((title, page));
@@ -164,6 +164,24 @@ public sealed partial class MainForm : Form
         var tab = new ModernButton(PageLabel(title)) { Tag = title };
         tab.Click += (_, _) => OpenPage(title);
         tabRow.Controls.Add(tab);
+    }
+
+    /// <summary>Page verrouillée (stratégie, réglage géré ou compte standard). Les mises à jour d'état doivent la lire.</summary>
+    bool Locked(string page) => Policies.Current.Locks(page, settings);
+
+    /// <summary>
+    /// Verrou : les commandes sont désactivées une à une, les libellés restent actifs. Un conteneur désactivé
+    /// désactiverait aussi ses libellés, que Windows dessine alors en relief illisible.
+    /// </summary>
+    static void LockControls(Control parent)
+    {
+        foreach (Control c in parent.Controls)
+        {
+            if (c is Panel { Controls.Count: > 0 } panel)
+                LockControls(panel);
+            else if (c is not Label)
+                c.Enabled = false;
+        }
     }
 
     /// <summary>Section de la barre latérale : son icône est celle de sa première page.</summary>

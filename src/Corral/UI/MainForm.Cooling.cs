@@ -88,14 +88,15 @@ public sealed partial class MainForm
     void ShowCoolingPlan(CoolingProfile active)
     {
         coolingActive.Text = Tr("Plan actif : ", "Active plan: ") + (active == CoolingProfile.None ? Tr("votre plan d'origine", "your original plan") : CoolingName(active));
+        bool locked = Locked("Refroidissement"); // page verrouillée : les boutons restent désactivés à chaque rafraîchissement
         foreach (var (profile, button) in coolingButtons)
         {
             // Le plan actif se lit au titre (« actif ») et au bouton désactivé, pas seulement à la couleur
             coolingTitles[profile].Text = CoolingName(profile) + (profile == active ? " · " + Tr("actif", "active") : "");
-            button.Enabled = !Policies.StandardUser && profile != active;
+            button.Enabled = !locked && profile != active;
             button.Text = profile == active ? Tr("Profil actif", "Active profile") : Tr("Activer", "Enable");
         }
-        coolingNone.Enabled = !Policies.StandardUser && active != CoolingProfile.None;
+        coolingNone.Enabled = !locked && active != CoolingProfile.None;
     }
 
     /// <summary>Lit la carte graphique hors du thread d'interface ; le résultat revient par BeginInvoke.</summary>

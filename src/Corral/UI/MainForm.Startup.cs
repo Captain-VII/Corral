@@ -99,9 +99,10 @@ public sealed partial class MainForm
     void UpdateStartupButtons()
     {
         var s = SelectedStartup;
-        startupToggle.Enabled = s != null;
+        bool locked = Locked("Démarrage"); // page verrouillée : pas de réactivation à la sélection
+        startupToggle.Enabled = s != null && !locked;
         startupToggle.Text = s?.Enabled == false ? Tr("Activer", "Enable") : Tr("Désactiver", "Disable");
-        startupOpen.Enabled = s?.Path != null;
+        startupOpen.Enabled = s?.Path != null && !locked;
     }
 
     void RefreshStartup()

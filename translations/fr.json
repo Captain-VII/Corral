@@ -257,6 +257,7 @@
   "Go": "Go",
   "Général": "Général",
   "Gérer les profils…": "Gérer les profils…",
+  "Géré par votre organisation : ces réglages sont en lecture seule.": "Géré par votre organisation : ces réglages sont en lecture seule.",
   "Handles": "Handles",
   "Haute": "Haute",
   "Haute performance": "Haute performance",
@@ -590,6 +591,7 @@
   "Répartition": "Répartition",
   "Réseau": "Réseau",
   "Réserver certains cœurs du processeur à ce programme.": "Réserver certains cœurs du processeur à ce programme.",
+  "Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.": "Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.",
   "Réservé aux administrateurs de ce PC.": "Réservé aux administrateurs de ce PC.",
   "S'applique": "S'applique",
   "S'applique à {matches.Count - system} processus en cours": "S'applique à {matches.Count - system} processus en cours",
@@ -828,7 +830,5 @@
   "Événements par heure. Cliquez sur une heure pour ne voir qu'elle.": "Événements par heure. Cliquez sur une heure pour ne voir qu'elle.",
   "▼ abaissé": "▼ abaissé",
   "○ Désactivé": "○ Désactivé",
-  "● Activé": "● Activé",
-  "\uD83D\uDD12 Géré par votre organisation : ces réglages sont en lecture seule.": "\uD83D\uDD12 Géré par votre organisation : ces réglages sont en lecture seule.",
-  "\uD83D\uDD12 Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.": "\uD83D\uDD12 Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule."
+  "● Activé": "● Activé"
 }
