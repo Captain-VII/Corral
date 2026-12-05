@@ -39,7 +39,10 @@ internal sealed class FanWatchdog : IDisposable
     {
         lock (_gate)
         {
-            if (_now() - _lastBeat() <= _limit)
+            bool late;
+            try { late = _now() - _lastBeat() > _limit; }
+            catch (Exception ex) { Log.Error("Surveillant des ventilateurs : battement illisible", ex); late = true; } // on ne peut plus garantir la boucle : rendre la main
+            if (!late)
             {
                 _stalled = false; // le battement est revenu : prêt pour un nouveau blocage
                 return;

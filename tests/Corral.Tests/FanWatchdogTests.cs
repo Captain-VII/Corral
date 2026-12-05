@@ -87,6 +87,42 @@ public class FanWatchdogTests
         Assert.Equal(1, n);
     }
 
+    [Theory]
+    [InlineData(true)]  // lastBeat lève
+    [InlineData(false)] // now lève
+    public void UnBattementIllisibleRendLaMainUneFoisPuisSeRearme(bool beatLeve)
+    {
+        var casse = true;
+        var stalls = 0;
+        DateTime Lit(bool leve) => casse && leve ? throw new InvalidOperationException("illisible") : T0;
+        using var dog = new FanWatchdog(() => Lit(beatLeve), () => Lit(!beatLeve), () => stalls++, Limite, TimeSpan.FromHours(1));
+
+        dog.Check();
+        dog.Check();
+        Assert.Equal(1, stalls); // rien ne sort de Check, et une seule fois par panne
+
+        casse = false;
+        dog.Check(); // la lecture revient : réarmé
+        casse = true;
+        dog.Check();
+        Assert.Equal(2, stalls);
+    }
+
+    [Fact]
+    public void DisposeDepuisOnStallNeBloquePas()
+    {
+        FanWatchdog? dog = null;
+        using var pret = new ManualResetEventSlim(false);
+        using var fini = new ManualResetEventSlim(false);
+        dog = new FanWatchdog(() => T0, () => T0.AddSeconds(60), () => { pret.Wait(); dog!.Dispose(); fini.Set(); },
+            Limite, TimeSpan.FromMilliseconds(20));
+        pret.Set();
+        Assert.True(fini.Wait(TimeSpan.FromSeconds(2)));
+        var sw = Stopwatch.StartNew();
+        while (dog.IsRunning && sw.Elapsed < TimeSpan.FromSeconds(2)) Thread.Sleep(10);
+        Assert.False(dog.IsRunning);
+    }
+
     [Fact]
     public void LeFilDeFondDeclencheAvecLaVraieHorlogeEtSeTait()
     {
