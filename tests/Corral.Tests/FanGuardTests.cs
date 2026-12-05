@@ -256,11 +256,7 @@ public class FanGuardTests
     [Fact]
     public void LeFichierSourceResteDeLaLogiquePure()
     {
-        var dir = AppContext.BaseDirectory;
-        while (dir != null && !File.Exists(Path.Combine(dir, "src", "Corral", "Core", "FanGuard.cs")))
-            dir = Path.GetDirectoryName(dir);
-        Assert.NotNull(dir);
-        var src = File.ReadAllText(Path.Combine(dir!, "src", "Corral", "Core", "FanGuard.cs"));
+        var src = File.ReadAllText(FanRegulatorTests.Source("FanGuard.cs"));
         foreach (var interdit in new[] { "System.IO", "Log.", "DateTime", "Stopwatch", "Environment.TickCount" })
             Assert.DoesNotContain(interdit, src);
     }

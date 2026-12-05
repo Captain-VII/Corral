@@ -30,6 +30,15 @@ internal sealed class FakeFanDevice : IFanDevice
     /// <summary>Si renseigné, chaque appel attend cet événement avant de répondre (pilote bloqué).</summary>
     public ManualResetEventSlim? Gate { get; set; }
 
+    /// <summary>Si renseigné, seuls les appels dont le nom commence par ce texte attendent Gate (ex. « SetPercent »).</summary>
+    public string? GateCall { get; set; }
+
+    /// <summary>Appelé au début de chaque SetPercent, avant tout blocage : un test y vérifie l'état du monde au moment d'écrire.</summary>
+    public Action<int>? OnSetPercent { get; set; }
+
+    /// <summary>Origines reçues par le dernier Restore (null = « état le plus sûr »).</summary>
+    public IReadOnlyList<FanOrigin>? LastRestoreOrigins { get; private set; }
+
     /// <summary>Nombre de restaurations demandées.</summary>
     public int RestoreCount { get; private set; }
 
@@ -41,7 +50,8 @@ internal sealed class FakeFanDevice : IFanDevice
         AppelDemarre.Set();
         try
         {
-            Gate?.Wait();
+            if (GateCall is null || appel.StartsWith(GateCall, StringComparison.Ordinal))
+                Gate?.Wait();
             if (Fault is not null)
                 throw Fault;
         }
@@ -72,6 +82,7 @@ internal sealed class FakeFanDevice : IFanDevice
     public bool SetPercent(int percent)
     {
         // Journalisé même hors bornes : le test voit la demande refusée, pas seulement l'absence d'écriture.
+        OnSetPercent?.Invoke(percent);
         Enter($"SetPercent:{percent}");
         return percent is >= 0 and <= 100 && SetPercentResult;
     }
@@ -79,6 +90,7 @@ internal sealed class FakeFanDevice : IFanDevice
     public bool Restore(IReadOnlyList<FanOrigin>? origins)
     {
         Enter("Restore");
+        LastRestoreOrigins = origins;
         RestoreCount++;
         return RestoreResult;
     }
