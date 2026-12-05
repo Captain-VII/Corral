@@ -41,6 +41,9 @@ public sealed class TrayContext : ApplicationContext
     bool updateDialogOpen;
     bool exiting;
 
+    /// <summary>Le plan de refroidissement ne se change pas au compte standard ni sous verrou (politique ou réglages gérés).</summary>
+    internal static bool CoolingAllowed(Settings settings) => !Policies.StandardUser && !Policies.Current.Locks("Refroidissement", settings);
+
     public TrayContext(IEngine engine, ISettingsStore store, Settings settings, bool startHidden, bool justUpdated = false)
     {
         this.engine = engine;
@@ -90,7 +93,7 @@ public sealed class TrayContext : ApplicationContext
         gameItem.Enabled = !Policies.StandardUser;
         menu.Items.Add(gameItem);
         // Un choix exclusif : la coche suit le plan Windows actif (voir Opening)
-        var coolingItem = new ToolStripMenuItem(Tr("Refroidissement", "Cooling")) { Enabled = !Policies.StandardUser, ToolTipText = Tr("Plan dédié, silencieux à performance. Le plan de l'utilisateur reste intact", "Dedicated plan, from quiet to performance. The user's plan stays intact") };
+        var coolingItem = new ToolStripMenuItem(Tr("Refroidissement", "Cooling")) { Enabled = CoolingAllowed(settings), ToolTipText = Tr("Plan dédié, silencieux à performance. Le plan de l'utilisateur reste intact", "Dedicated plan, from quiet to performance. The user's plan stays intact") };
         foreach (var (profile, label) in new[]
         {
             (CoolingProfile.None, Tr("Aucun", "None")),

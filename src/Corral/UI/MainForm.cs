@@ -333,6 +333,7 @@ public sealed partial class MainForm : Form
             gpuTimer.Dispose();
             coolingRefresh.Dispose();
             systemSampler.Dispose();
+            columnsMenu.Dispose();
             foreach (var img in iconCache.Values)
                 img.Dispose();
         }

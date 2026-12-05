@@ -17,6 +17,7 @@ public sealed partial class MainForm
     readonly ModernButton detailsButton = new(Tr("Détails", "Details")) { Enabled = false };
     readonly UndoBanner processBanner = new();
     readonly ModernButton columnsButton = new(Tr("Colonnes ▾", "Columns ▾"));
+    readonly ContextMenuStrip columnsMenu = new(); // libéré avec la fenêtre (MainForm.Dispose)
     // Clés des colonnes, dans l'ordre de procList.Columns (clés dans les réglages : HiddenProcessColumns)
     static readonly string[] ProcessColumnKeys = { "name", "pid", "cpu", "memory", "disk", "gpu", "rule", "probalance" };
     readonly Dictionary<string, Image> iconCache = new(StringComparer.OrdinalIgnoreCase);
@@ -40,7 +41,6 @@ public sealed partial class MainForm
         for (int i = 1; i < ProcessColumnKeys.Length; i++)
             Theme.SetColumnHidden(procList, i, ProcessColumnHidden(i));
         // Menu « Colonnes » : une case par colonne (Nom reste toujours affiché)
-        var columnsMenu = new ContextMenuStrip();
         for (int i = 1; i < ProcessColumnKeys.Length; i++)
         {
             int col = i;
