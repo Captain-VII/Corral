@@ -303,8 +303,8 @@ public sealed class TrayContext : ApplicationContext
         {
             var wasAuto = latestGameAuto();
             var message = form.ToggleGameMode(quiet: true);
-            // Les changements d'état ont leur propre bulle ; on n'explique que le cas « actif automatiquement »
-            if (message != null && wasAuto)
+            // Les changements d'état ont leur propre bulle ; on n'explique que le cas « actif automatiquement » et le refus sous verrou
+            if (message != null && (wasAuto || !GameModeAllowed(settings)))
                 Balloon(Tr("Mode Jeu", "Game Mode"), message);
         });
         Add(settings.Hotkeys.Pause, "Pause", () =>
