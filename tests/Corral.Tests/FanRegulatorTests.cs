@@ -331,6 +331,8 @@ public class FanRegulatorTests : IDisposable
         Assert.Equal(0, b.Nb("Open"));
         b.Faux.RestoreResult = true;
         b.Tick();
+        Assert.Equal(0, b.Nb("ReadOrigins"));   // le tick qui restaure s'arrête là
+        b.Tick();
         var appels = b.Appels;
         Assert.Equal(5, b.Nb("Restore"));
         Assert.True(Array.LastIndexOf(appels, "Restore") < Array.IndexOf(appels, "ReadOrigins"));
@@ -477,6 +479,53 @@ public class FanRegulatorTests : IDisposable
         Assert.Equal(FanStateStatus.Absent, b.Fiche);   // pas de fiche d'un engagement abandonné
         b.Ticks(3);
         Assert.Equal(0, b.Nb("SetPercent"));            // et le choix est éteint
+    }
+
+    [Fact]
+    public async Task ReleasePendantLaRestaurationEnAttenteDuTickNeLaissePasEcrire()
+    {
+        var b = Nouveau();
+        b.Engage();
+        b.Faux.RestoreResult = false;
+        b.Reg.Suspend();                 // restauration ratée : elle sera retentée au début du prochain tick
+        b.Reg.Resume();
+        b.Faux.RestoreResult = true;
+        b.Faux.GateCall = "Restore";
+        b.Faux.Gate = new ManualResetEventSlim(false);
+        b.Faux.AppelDemarre.Reset();
+
+        var tick = Task.Run(() => b.Tick());   // le tick a lu le choix (Silencieux), puis reste coincé dans Restore
+        Assert.True(b.Faux.AppelDemarre.Wait(TimeSpan.FromSeconds(5)));
+        var release = Task.Run(() => b.Reg.Release("utilisateur"));
+        Assert.True(Attend(() => b.Reg.Choice == FanChoice.Off));
+        Thread.Sleep(50);                      // le Release attend le verrou matériel
+        b.Faux.Gate.Set();
+        await Task.WhenAll(tick, release).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(1, b.Nb("SetPercent"));   // seulement l'engagement du début
+        Assert.Equal(FanStateStatus.Absent, b.Fiche);
+    }
+
+    [Fact]
+    public async Task ReleaseDepuisUnAutreFilNAppellePasRestorePendantUnSample()
+    {
+        var b = Nouveau();
+        b.Engage();
+        b.Faux.GateCall = "Sample";
+        b.Faux.Gate = new ManualResetEventSlim(false);
+        b.Faux.AppelDemarre.Reset();
+
+        var tick = Task.Run(() => b.Tick());
+        Assert.True(b.Faux.AppelDemarre.Wait(TimeSpan.FromSeconds(5)));   // Sample en vol
+        var release = b.Reg.ReleaseAsync("surveillant");
+        Thread.Sleep(100);
+        Assert.Equal(0, b.Nb("Restore"));      // un seul appelant à la fois sur l'appareil
+
+        b.Faux.Gate.Set();
+        await Task.WhenAll(tick, release).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, b.Nb("Restore"));
+        Assert.Equal(1, b.Nb("SetPercent"));
+        Assert.Equal(FanStateStatus.Absent, b.Fiche);
     }
 
     // ------------------------------------------------------------------ M4c : compléments
@@ -641,13 +690,12 @@ public class FanRegulatorTests : IDisposable
     [Fact]
     public void LeFichierSourceNeContientNiNvmlNiDllImportNiProcess()
     {
-        var dossier = AppContext.BaseDirectory;
-        while (dossier != null && !File.Exists(Path.Combine(dossier, "src", "Corral", "Core", "FanRegulator.cs")))
-            dossier = Path.GetDirectoryName(dossier);
-        Assert.NotNull(dossier);
-
-        var source = File.ReadAllText(Path.Combine(dossier!, "src", "Corral", "Core", "FanRegulator.cs"));
+        // Depuis ce fichier de test, pas depuis bin : les binaires peuvent être hors du dépôt (--artifacts-path).
+        var source = File.ReadAllText(Source("FanRegulator.cs"));
         foreach (var interdit in new[] { "NvmlNative", "DllImport", "Process", "ToString()" })
             Assert.DoesNotContain(interdit, source);
     }
+
+    internal static string Source(string fichier, [System.Runtime.CompilerServices.CallerFilePath] string ici = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ici)!, "..", "..", "src", "Corral", "Core", fichier));
 }

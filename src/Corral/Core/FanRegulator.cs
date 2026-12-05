@@ -11,7 +11,7 @@ internal sealed record FanStatus(FanRegulatorState State, string Reason);
 /// passe par IFanDevice (via FanIo, délai limite), tout l'état par FanStateStore, toute décision par FanGuard.
 /// Fils : Tick et Recover un à la fois (_loop) ; Apply, Suspend, Resume, Release, Dispose peuvent venir d'ailleurs.
 /// Aucune écriture matérielle après un Release : chaque Release change d'époque (_epoch), un tick qui a commencé
-/// avant abandonne sans écrire, et Save / SetPercent / Restore / effacement se font sous le même verrou (_hw).
+/// avant abandonne sans écrire, et tout appel à l'appareil, Save et effacement se font sous le même verrou (_hw).
 /// shortcut: un appel natif bloqué ne se tue pas ; s'il aboutit après notre Restore, rien ne peut l'annuler
 /// (D7 : l'appareil reste « bloqué » jusqu'au redémarrage du service, fan.json restaure au démarrage).
 /// </summary>
@@ -39,7 +39,7 @@ internal sealed class FanRegulator : IDisposable
     readonly FanIo _restoreIo = new();   // la restauration passe même quand _io est bloqué (une seule tentative)
 
     readonly object _loop = new();       // un seul Tick / Recover à la fois
-    readonly object _hw = new();         // Save, SetPercent, Restore, effacement : jamais deux à la fois ni après un Release
+    readonly object _hw = new();         // appels à l'appareil, Save, effacement : jamais deux à la fois ni après un Release
     readonly object _sync = new();       // la demande de l'utilisateur ; rien de lent dedans
 
     // Demande (sous _sync)
@@ -218,20 +218,21 @@ internal sealed class FanRegulator : IDisposable
     void TickCore()
     {
         var now = _now();
+        // L'époque AVANT le choix : un Release qui passe ensuite (il éteint le choix puis change d'époque) annule ce tick.
+        int ep = Volatile.Read(ref _epoch);
         FanChoice choice; bool suspended; int seq;
         lock (_sync) { choice = _choice; suspended = _suspended; seq = _applySeq; }
         if (seq != _seenApply) { _seenApply = seq; _halt = null; }   // un nouvel Apply rouvre ce qu'un refus avait fermé
 
         if (Blocked) { SetStatus(FanRegulatorState.Blocked, BlockedText); return; }
 
-        // Une restauration qui avait échoué se retente avant tout (D5 : un appel par tick).
+        // Une restauration qui avait échoué se retente avant tout, et le tick s'arrête là (D5 : un appel par tick).
         if (_restorePending)
         {
             ReleaseCore("restauration en attente", keepRecord: false);
-            if (_restorePending) { SetStatus(FanRegulatorState.Released, "restauration impossible, nouvel essai au prochain tick"); return; }
+            SetStatus(FanRegulatorState.Released, _restorePending ? "restauration impossible, nouvel essai au prochain tick" : "rendu à la carte");
+            return;
         }
-
-        int ep = Volatile.Read(ref _epoch);   // après la restauration en attente, qui change d'époque
 
         if (!Safe(_allowed, false))   // C1 : hors du service installé, aucun appel matériel
         {
@@ -461,7 +462,8 @@ internal sealed class FanRegulator : IDisposable
 
     T Hw<T>(Func<T> f)
     {
-        var r = _io.Call(f, _limit);
+        FanCall<T> r;
+        lock (_hw) r = _io.Call(f, _limit);   // un seul appelant à la fois : un Release venu d'ailleurs attend (au plus _limit)
         return r.Status switch
         {
             FanCallStatus.Ok => r.Value!,
