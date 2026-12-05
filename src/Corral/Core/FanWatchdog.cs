@@ -33,7 +33,8 @@ internal sealed class FanWatchdog : IDisposable
         ArgumentNullException.ThrowIfNull(onStall);
         var p = period ?? TimeSpan.FromSeconds(1);
         if (limit <= TimeSpan.Zero || limit > TimeSpan.FromDays(1)) throw new ArgumentOutOfRangeException(nameof(limit), limit, "Limite strictement positive (un jour au plus) requise.");
-        if (p <= TimeSpan.Zero || p.TotalMilliseconds > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(period), p, "Période strictement positive et finie requise.");
+        // Moins d'1 ms : Wait rend la main tout de suite (millisecondes entières) et le fil tournerait à vide.
+        if (p < TimeSpan.FromMilliseconds(1) || p.TotalMilliseconds > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(period), p, "Période d'au moins 1 ms et finie requise.");
 
         _lastBeat = lastBeat;
         _now = now;

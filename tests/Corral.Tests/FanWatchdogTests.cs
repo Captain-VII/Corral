@@ -154,6 +154,12 @@ public class FanWatchdogTests
     }
 
     [Fact]
+    public void LeConstructeurRefuseUnePeriodeSousLaMilliseconde()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FanWatchdog(() => 0, () => 0, () => { }, Limite, TimeSpan.FromTicks(5000)));
+    }
+
+    [Fact]
     public void UneHorlogeQuiReculeNeDeclenchePas()
     {
         using var b = new Banc();
