@@ -19,6 +19,14 @@ public sealed record FanSample(IReadOnlyList<double> TempsC, IReadOnlyList<int> 
 /// Ce que le garde-fou attend d'un appareil de ventilation. Aucune implémentation n'est appelée directement :
 /// tout passe par FanIo (délai limite). Les tests utilisent FakeFanDevice.
 /// </summary>
+/// <remarks>
+/// SetPercent accepte 0 à 100. L'implémentation vérifie elle-même : hors de ces bornes elle ne règle rien, renvoie faux
+/// et ne lève pas. Elle ne se fie pas à l'appelant.
+/// Restore doit marcher sans Open() préalable (Recover() passe avant l'ouverture), être idempotent et ne jamais lever.
+/// Le « plus sûr » dépend de la famille : politique par défaut pour la carte graphique, 100 % pour la future carte mère.
+/// Renvoie faux = la fiche d'origine est à conserver, pour une nouvelle tentative.
+/// Sample peut renvoyer n'importe quel nombre (NaN, infini, valeurs hors 0 à 100) : le consommateur filtre.
+/// </remarks>
 internal interface IFanDevice : IDisposable
 {
     /// <summary>Ouvre l'appareil. Renvoie le motif de refus, ou null si tout est prêt.</summary>
@@ -27,12 +35,12 @@ internal interface IFanDevice : IDisposable
     /// <summary>Origine de CHAQUE ventilateur, à enregistrer avant la première écriture ; null si elle est inconnue.</summary>
     IReadOnlyList<FanOrigin>? ReadOrigins();
 
-    /// <summary>Lecture courante, ou null si elle n'est pas disponible.</summary>
+    /// <summary>Lecture courante, ou null si elle n'est pas disponible. Valeurs brutes, à filtrer par le consommateur.</summary>
     FanSample? Sample();
 
-    /// <summary>Règle la vitesse (%) de tous les ventilateurs. Renvoie faux si l'écriture a échoué.</summary>
+    /// <summary>Règle la vitesse (0 à 100 %) de tous les ventilateurs. Faux hors bornes ou si l'écriture a échoué ; ne lève pas.</summary>
     bool SetPercent(int percent);
 
-    /// <summary>Rend la main à l'origine de chaque ventilateur. Origine inconnue (null) = l'état le plus sûr pour l'appareil.</summary>
+    /// <summary>Rend la main à l'origine de chaque ventilateur. Null = l'état le plus sûr pour l'appareil. Faux = fiche à conserver.</summary>
     bool Restore(IReadOnlyList<FanOrigin>? origins);
 }

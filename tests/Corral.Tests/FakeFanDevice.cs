@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Corral.Core;
 
 namespace Corral.Tests;
@@ -8,8 +9,14 @@ namespace Corral.Tests;
 /// </summary>
 internal sealed class FakeFanDevice : IFanDevice
 {
-    /// <summary>Appels reçus, dans l'ordre. Un appel est journalisé avant d'être bloqué ou en panne.</summary>
-    public List<string> Journal { get; } = new();
+    /// <summary>Appels reçus, dans l'ordre. Un appel est journalisé avant d'être bloqué ou en panne. Sûr entre fils.</summary>
+    public ConcurrentQueue<string> Journal { get; } = new();
+
+    /// <summary>Levé dès qu'un appel entre dans le faux : les tests attendent cet événement au lieu d'un délai.</summary>
+    public ManualResetEventSlim AppelDemarre { get; } = new(false);
+
+    /// <summary>Levé quand un appel sort de sa barrière (blocage ou panne compris).</summary>
+    public ManualResetEventSlim AppelTermine { get; } = new(false);
 
     public string? OpenResult { get; set; }
     public IReadOnlyList<FanOrigin>? Origins { get; set; } = new[] { new FanOrigin(FanDeviceKind.Gpu, 0, FanOriginMode.Automatic, 0) };
@@ -30,10 +37,18 @@ internal sealed class FakeFanDevice : IFanDevice
 
     void Enter(string appel)
     {
-        Journal.Add(appel);
-        Gate?.Wait();
-        if (Fault is not null)
-            throw Fault;
+        Journal.Enqueue(appel);
+        AppelDemarre.Set();
+        try
+        {
+            Gate?.Wait();
+            if (Fault is not null)
+                throw Fault;
+        }
+        finally
+        {
+            AppelTermine.Set();
+        }
     }
 
     public string? Open()
@@ -56,8 +71,9 @@ internal sealed class FakeFanDevice : IFanDevice
 
     public bool SetPercent(int percent)
     {
+        // Journalisé même hors bornes : le test voit la demande refusée, pas seulement l'absence d'écriture.
         Enter($"SetPercent:{percent}");
-        return SetPercentResult;
+        return percent is >= 0 and <= 100 && SetPercentResult;
     }
 
     public bool Restore(IReadOnlyList<FanOrigin>? origins)
@@ -69,7 +85,7 @@ internal sealed class FakeFanDevice : IFanDevice
 
     public void Dispose()
     {
-        Journal.Add("Dispose");
+        Journal.Enqueue("Dispose");
         Disposed = true;
     }
 }
