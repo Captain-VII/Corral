@@ -61,14 +61,73 @@ public class FanCurveTests
     }
 
     [Fact]
-    public void HysteresisNeChangeLaVitesseQuaPartirDe3Degres()
+    public void ConstantesDeSecuriteSignees()
+    {
+        Assert.Equal(20, FanCurves.FloorPercent);
+        Assert.Equal(83, FanCurves.GpuOverheatC);
+        Assert.Equal(85, FanCurves.CpuOverheatC);
+        Assert.Equal(3, FanCurves.OverheatReleaseMarginC);
+        Assert.Equal(3, FanCurves.HysteresisC);
+    }
+
+    // Réécrit (M1) : l'ancien test figeait une hystérésis dans les deux sens, donc une montée retardée (C7).
+    [Fact]
+    public void HysteresisMonteToutDeSuiteEtNeBaisseQuaPartirDe3Degres()
     {
         var f = new FanCurveFollower(FanPreset.Quiet);
         Assert.Equal(27, f.Update(50));    // 26,67 arrondi
-        Assert.Equal(27, f.Update(51.5));  // variation de 1,5 °C : pas de changement
-        Assert.Equal(27, f.Update(52.9));
-        Assert.Equal(29, f.Update(53));    // variation de 3 °C : nouvelle vitesse
-        Assert.Equal(29, f.Update(50.5));  // 2,5 °C depuis 53 : pas de changement
+        Assert.Equal(27, f.Update(49));    // baisse de 1 °C : inchangé
+        Assert.Equal(27, f.Update(47.1));  // baisse de 2,9 °C depuis 50 : inchangé
+        Assert.Equal(25, f.Update(47));    // baisse de 3,0 °C : recalculé
+        Assert.Equal(27, f.Update(50));    // montée : tout de suite
+    }
+
+    [Theory]
+    [InlineData(82.1, 85.0, 91, 100)]  // la montée de 2,9 °C n'est plus retardée
+    [InlineData(67.0, 67.4, 50, 51)]   // montée de 0,4 °C
+    [InlineData(80.0, 77.1, 85, 85)]   // baisse de 2,9 °C : inchangé
+    [InlineData(80.0, 77.0, 85, 76)]   // baisse de 3,0 °C : recalculé
+    [InlineData(64.1, 61.1, 44, 39)]   // 64,1 - 61,1 vaut 2,99999… en flottant : la tolérance le rattrape
+    public void HysteresisSilencieuxDeuxTemperatures(double avant, double apres, int attenduAvant, int attenduApres)
+    {
+        var f = new FanCurveFollower(FanPreset.Quiet);
+        Assert.Equal(attenduAvant, f.Update(avant));
+        Assert.Equal(attenduApres, f.Update(apres));
+    }
+
+    [Fact]
+    public void DescenteLenteSuivieDepuisLaDerniereTemperatureCalculee()
+    {
+        var f = new FanCurveFollower(FanPreset.Quiet);
+        Assert.Equal(new int?[] { 85, 85, 85, 76 }, new[] { 80.0, 79, 78, 77 }.Select(t => f.Update(t)).ToArray());
+    }
+
+    [Fact]
+    public void CliquetMonteEtTientLaBaisse()
+    {
+        var f = new FanCurveFollower(FanPreset.Quiet);
+        Assert.Equal(new int?[] { 50, 55, 55, 55, 60 }, new[] { 67.0, 69, 67, 69, 71 }.Select(t => f.Update(t)).ToArray());
+    }
+
+    [Theory]
+    [InlineData(FanPreset.Quiet)]
+    [InlineData(FanPreset.Balanced)]
+    [InlineData(FanPreset.Performance)]
+    public void SortieToujoursEntreCourbeReelleEtCourbeReellePlus3(FanPreset preset)
+    {
+        var rnd = new Random(20261205);
+        for (int suite = 0; suite < 5000; suite++)
+        {
+            var f = new FanCurveFollower(preset);
+            double t = 20 + 0.5 * rnd.Next(0, 161);
+            for (int tick = 0; tick < 20; tick++)
+            {
+                t = Math.Clamp(t + 0.5 * rnd.Next(-8, 9), 20, 100);
+                var sortie = f.Update(t)!.Value;
+                Assert.True(sortie >= FanCurves.PercentAt(preset, t), $"suite {suite}, {t} °C : refroidit moins que la courbe");
+                Assert.True(sortie <= FanCurves.PercentAt(preset, t + 3), $"suite {suite}, {t} °C : suit une température trop ancienne");
+            }
+        }
     }
 
     [Fact]

@@ -9,8 +9,17 @@ public enum FanPreset { Quiet, Balanced, Performance, FullSpeed }
 /// </summary>
 public static class FanCurves
 {
-    /// <summary>Variation de température sous laquelle la vitesse ne change pas.</summary>
+    /// <summary>Baisse de température sous laquelle la vitesse ne change pas (une hausse, elle, est suivie tout de suite).</summary>
     public const double HysteresisC = 3;
+
+    /// <summary>Plancher d'une consigne écrite (%). « Rendre la main » n'est pas une consigne.</summary>
+    public const int FloorPercent = 20;
+
+    /// <summary>Seuils de surchauffe sur la température brute (GPU, CPU) : 100 % au-delà, quelle que soit la courbe.</summary>
+    public const double GpuOverheatC = 83, CpuOverheatC = 85;
+
+    /// <summary>Le 100 % de surchauffe ne se relâche que sous le seuil moins cette marge.</summary>
+    public const double OverheatReleaseMarginC = 3;
 
     // Bornes d'une température plausible : hors de là, le capteur est absent ou faux (étude, section 4).
     // shortcut: bornes à valider sur la machine du PDG, à resserrer si les capteurs le permettent
@@ -54,8 +63,9 @@ public static class FanCurves
 }
 
 /// <summary>
-/// Suit une courbe avec hystérésis : la vitesse ne change que si la température a varié d'au moins
-/// <see cref="FanCurves.HysteresisC"/> depuis le dernier calcul. Une température non plausible remet l'état à zéro.
+/// Suit une courbe avec hystérésis : une hausse de température recalcule tout de suite ; une baisse n'est suivie
+/// que si elle atteint <see cref="FanCurves.HysteresisC"/> depuis la dernière température calculée. Une température
+/// non plausible remet l'état à zéro.
 /// </summary>
 public sealed class FanCurveFollower
 {
@@ -76,7 +86,8 @@ public sealed class FanCurveFollower
             _percent = null;
             return null;
         }
-        if (_lastTemp is null || Math.Abs(tempC - _lastTemp.Value) >= FanCurves.HysteresisC)
+        // Tolérance de 1e-9 : une soustraction flottante peut rendre 2,99999… pour une baisse de 3 °C.
+        if (_lastTemp is null || tempC > _lastTemp.Value || _lastTemp.Value - tempC >= FanCurves.HysteresisC - 1e-9)
         {
             _lastTemp = tempC;
             _percent = FanCurves.PercentAt(_preset, tempC);
