@@ -84,6 +84,36 @@ public class UiSmokeTests
     }
 
     [Fact]
+    public void AdvancedSwitchStaysInSyncAtItsBounds()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralAdvBornes_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings();
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            form.Show();
+            Application.DoEvents();
+            form.ShowPage("Options");
+            form.ShowOptionSection("Démarrage");
+            Application.DoEvents();
+            bool StartMenuRow() => All(form).Single(c => c is Label l && l.Text == Lang.Tr("Afficher Corral dans le menu Démarrer", "Show Corral in the Start menu")).Visible;
+            // Bornes : éteindre alors qu'il est déjà éteint, puis allumer deux fois, puis éteindre deux fois
+            form.SetAdvancedOptions(false);
+            Assert.False(StartMenuRow());
+            form.SetAdvancedOptions(true);
+            form.SetAdvancedOptions(true);
+            Assert.True(StartMenuRow());
+            form.SetAdvancedOptions(false);
+            form.SetAdvancedOptions(false);
+            Assert.False(StartMenuRow());
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
+    [Fact]
     public void ScreenReadersGetNamesForEveryControl()
     {
         var dir = Path.Combine(Path.GetTempPath(), "CorralA11y_" + Guid.NewGuid().ToString("N"));

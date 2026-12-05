@@ -63,7 +63,7 @@ public sealed partial class MainForm
         var top = new Panel { Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 14) };
         top.Controls.Add(summary);
         body.Controls.Add(top);
-body.Resize += (_, _) => top.Height = summary.GetPreferredSize(new Size(body.ClientSize.Width, 0)).Height + 14;
+        body.Resize += (_, _) => top.Height = summary.GetPreferredSize(new Size(body.ClientSize.Width, 0)).Height + 14;
         body.Controls.Add(startupBanner);
         return MakePage(Tr("Démarrage", "Startup"), Tr("Lancés à l'ouverture de session. Désactiver n'empêche que le démarrage : rien n'est supprimé. Impact selon la mémoire (élevé au-delà de 300 Mo).",
             "Launched when you sign in. Disabling only stops a program starting with Windows: nothing is deleted. Impact by memory (high above 300 MB)."),

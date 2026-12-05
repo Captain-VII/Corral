@@ -1,5 +1,6 @@
 using Corral.Core;
 using Corral.Models;
+using Corral.UI;
 
 namespace Corral.Tests;
 
@@ -116,5 +117,22 @@ public class CoolingTests
         Assert.Equal(CoolingProfile.Balanced, CoolingPlans.ProfileOf(PlanOf(CoolingProfile.Balanced)));
         Assert.Equal(CoolingProfile.None, CoolingPlans.ProfileOf(Balanced));
         Assert.Equal(CoolingProfile.None, CoolingPlans.ProfileOf(null));
+    }
+
+    [Fact]
+    public void CoolingMenuIsRefusedUnderLockOrForStandardUser()
+    {
+        var settings = new Settings();
+        Assert.True(TrayContext.CoolingAllowed(settings));
+
+        settings.Managed = new List<string> { "Refroidissement" }; // réglage géré : le menu est grisé
+        Assert.False(TrayContext.CoolingAllowed(settings));
+
+        settings.Managed = new List<string> { "Mode Jeu" }; // un autre verrou ne touche pas le refroidissement
+        Assert.True(TrayContext.CoolingAllowed(settings));
+
+        Policies.StandardUser = true;
+        try { Assert.False(TrayContext.CoolingAllowed(new Settings())); }
+        finally { Policies.StandardUser = false; }
     }
 }
