@@ -243,14 +243,27 @@ public sealed class ServiceHost : IDisposable
     /// </summary>
     bool Restricted(PipeClient client) => !client.IsAdmin && !policies.AllowStandardUsers;
 
-    /// <summary>Refuse une commande d'un compte standard (journalisé une fois par commande refusée).</summary>
+    /// <summary>Refuse une commande d'un compte standard (journalisé une fois par minute et par commande : il ne doit pas pouvoir noyer le journal).</summary>
     bool Refuse(PipeClient client, string command, bool adminOnly = false)
     {
         if (!(adminOnly ? !client.IsAdmin : Restricted(client)))
             return false;
-        Log.Warn(Tr($"Commande « {command} » refusée : compte standard (session {client.SessionId})",
+        Log.WarnLimited($"{client.Sid}/{command}", Tr($"Commande « {command} » refusée : compte standard (session {client.SessionId})",
             $"Command “{command}” refused: standard account (session {client.SessionId})"));
         return true;
+    }
+
+    /// <summary>
+    /// Exécute une commande, sauf si l'organisation verrouille <paramref name="page"/> ou si le compte n'y a pas droit.
+    /// La ligne de commande (Id non nul) attend la réponse.
+    /// </summary>
+    void Command(PipeClient client, PipeMessage m, string? page, Action run)
+    {
+        var error = page != null && policies.Enforces(page, Current) ? Locked : Refuse(client, m.Type) ? AdminOnly : null;
+        if (error == null)
+            run();
+        if (m.Id != 0)
+            client.Send(new PipeMessage { Type = MessageType.Result, Id = m.Id, Text = error });
     }
 
     /// <summary>Texte pour l'utilisateur quand le fichier des règles était illisible (le service n'a pas de fenêtre pour le dire).</summary>
@@ -302,25 +315,24 @@ public sealed class ServiceHost : IDisposable
                 }
                 break;
             case MessageType.Pause:
-                if (!Refuse(client, m.Type)) // la pause suspendrait aussi les règles posées par un administrateur
-                    engine.SetPaused(m.Flag);
+                // La pause suspendrait aussi les règles posées par un administrateur ou imposées par l'organisation
+                Command(client, m, "Règles", () => engine.SetPaused(m.Flag));
                 break;
             case MessageType.Game:
-                if (!Refuse(client, m.Type))
-                    engine.SetGameMode(m.Flag);
+                Command(client, m, "Mode Jeu", () => engine.SetGameMode(m.Flag));
                 break;
             case MessageType.Cooling:
-                if (Refuse(client, m.Type))
-                    break;
-                if (Enum.IsDefined(m.Cooling))
-                    engine.SetCooling(m.Cooling);
-                else
-                    Log.Warn(Tr("Profil de refroidissement inconnu : commande refusée", "Unknown cooling profile: command refused"));
+                Command(client, m, "Refroidissement", () =>
+                {
+                    if (Enum.IsDefined(m.Cooling))
+                        engine.SetCooling(m.Cooling);
+                    else
+                        Log.Warn(Tr("Profil de refroidissement inconnu : commande refusée", "Unknown cooling profile: command refused"));
+                });
                 break;
             case MessageType.Clean:
                 // Vide le cache et allège les programmes de toutes les sessions, sans délai entre deux demandes
-                if (!Refuse(client, m.Type))
-                    engine.CleanMemoryNow();
+                Command(client, m, null, engine.CleanMemoryNow);
                 break;
             case MessageType.Priority:
                 client.Send(new PipeMessage
@@ -346,7 +358,7 @@ public sealed class ServiceHost : IDisposable
     /// <summary>Remplace la configuration du moteur (les tests y branchent un espion).</summary>
     internal Action<Settings> PushToEngine { get; set; } = _ => { };
 
-    /// <summary>Configuration en vigueur (tests).</summary>
+    /// <summary>Configuration en vigueur.</summary>
     internal Settings Current { get { lock (sync) return settings; } }
 
     /// <summary>Enregistre (et applique) la configuration reçue ; renvoie un message d'erreur ou null.</summary>

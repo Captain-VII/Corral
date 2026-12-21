@@ -23,4 +23,4 @@ Indiquez la version concernée, les étapes pour reproduire et l'impact. Vous re
   - seuls SYSTEM et les administrateurs peuvent en créer une instance ;
   - l'interface vérifie que le pipe est bien servi depuis la session des services avant de s'y connecter.
 - Le service n'installe que des MSI signés par la clé du projet.
-- Sans stratégie, tout utilisateur connecté peut modifier les règles (comme avec l'exe portable sur un PC personnel). Sur un poste partagé, activez la stratégie « Verrouiller les réglages ».
+- Par défaut, seuls les administrateurs du PC peuvent modifier les réglages, mettre en pause ou activer le Mode Jeu ; les comptes standard sont en lecture seule. La stratégie « Autoriser les comptes standard » leur rend ces droits, « Verrouiller les réglages » étend la lecture seule aux administrateurs.

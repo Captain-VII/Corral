@@ -33,8 +33,13 @@ public sealed partial class MainForm
         hotkeyStatus.ForeColor = failed.Count == 0 ? Theme.Current.Muted : Theme.Current.Warning;
     }
 
+    /// <summary>Remet les contrôles de la page sur les réglages actuels (voir ReloadSettings).</summary>
+    Action? reloadOptions;
+
     Control BuildOptionsPage()
     {
+        reloadOptions += () => themeChoice.SelectedIndex = (int)settings.Theme;
+        reloadOptions += () => trayCpuSwitch.Checked = settings.TrayCpuIcon;
         themeChoice.Items.AddRange(new object[] { Tr("Système", "System"), Tr("Clair", "Light"), Tr("Sombre", "Dark") }); // même ordre que ThemeMode
         themeChoice.SelectedIndex = (int)settings.Theme;
         themeChoice.SelectedIndexChanged += (_, _) =>
@@ -63,6 +68,7 @@ public sealed partial class MainForm
             tips.SetToolTip(autoStart, Tr("Lancement à l'ouverture de session géré par l'installeur.", "Start at sign-in managed by the installer."));
         }
         var updates = new ToggleSwitch { Checked = settings.CheckUpdates, Enabled = !Policies.Current.DisableUpdates };
+        reloadOptions += () => updates.Checked = settings.CheckUpdates;
         updates.CheckedChanged += (_, _) =>
         {
             settings.CheckUpdates = updates.Checked;
@@ -110,6 +116,7 @@ public sealed partial class MainForm
         language.SelectedIndex = Math.Max(0, Array.IndexOf(languages, settings.Language));
         var restart = new ModernButton(Tr("Redémarrer Corral", "Restart Corral")) { Visible = false };
         restart.Click += (_, _) => RestartRequested?.Invoke();
+        reloadOptions += () => language.SelectedIndex = Math.Max(0, Array.IndexOf(languages, settings.Language));
         language.SelectedIndexChanged += (_, _) =>
         {
             settings.Language = languages[language.SelectedIndex];
@@ -250,6 +257,7 @@ public sealed partial class MainForm
     {
         var box = new HotkeyBox { Value = get(settings.Hotkeys) is { } k ? (Keys)k : null };
         tips.SetToolTip(box, Tr("Cliquez puis appuyez sur la combinaison (Ctrl ou Alt + une touche). Retour arrière pour aucun.", "Click, then press the combination (Ctrl or Alt + a key). Backspace for none."));
+        reloadOptions += () => box.Value = (Keys?)get(settings.Hotkeys);
         box.ValueChanged += (_, _) =>
         {
             set(settings.Hotkeys, box.Value is { } v ? (int)v : null);

@@ -106,7 +106,7 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
     /// <summary>Le service va installer une mise à jour : l'interface doit se fermer.</summary>
     public event Action? ServiceUpdating;
     public event Action<bool>? ConnectionChanged;
-    /// <summary>Configuration modifiée par un autre client (ligne de commande).</summary>
+    /// <summary>Configuration modifiée par un autre client (ligne de commande, interface d'une autre session) ou pendant une coupure.</summary>
     public event Action<Settings>? SettingsChanged;
 
     public string? KeepAwakeReason => keepAwake;
@@ -197,12 +197,15 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
                 if (pending.TryRemove(id, out var tcs))
                     tcs.TrySetResult(NoResponse);
             // Le service redémarre (mise à jour, arrêt manuel…) : on attend son retour
-            while (!cts.IsCancellationRequested && TryOpen() == null)
+            PipeMessage? welcome = null;
+            while (!cts.IsCancellationRequested && (welcome = TryOpen()) == null)
             {
                 try { await Task.Delay(2000, cts.Token); }
                 catch (OperationCanceledException) { return; }
             }
             ConnectionChanged?.Invoke(true);
+            if (welcome?.Settings != null) // réglages changés pendant la coupure
+                SettingsChanged?.Invoke(welcome.Settings);
         }
     }
 
@@ -312,6 +315,10 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
     /// <summary>Applique la configuration et attend la réponse du service ; renvoie un message d'erreur ou null.</summary>
     public Task<string?> ApplyAsync(Settings settings) =>
         Request(new PipeMessage { Type = MessageType.Apply, Settings = settings }, TimeSpan.FromSeconds(10));
+
+    /// <summary>Envoie une commande et attend la réponse du service ; renvoie un message d'erreur ou null.</summary>
+    public Task<string?> CommandAsync(string type, bool flag = false) =>
+        Request(new PipeMessage { Type = type, Flag = flag }, TimeSpan.FromSeconds(10));
 
     public void SetPaused(bool value) => Send(new PipeMessage { Type = MessageType.Pause, Flag = value });
 

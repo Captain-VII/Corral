@@ -17,6 +17,7 @@ public interface IPowerPlanApi
     bool Duplicate(Guid source, Guid plan, string name) => false;
     /// <summary>Pose une valeur de réglage, sur secteur et sur batterie.</summary>
     bool SetValue(Guid plan, Guid subgroup, Guid setting, int value) => false;
+    bool Delete(Guid plan) => false;
 }
 
 /// <summary>Accès aux plans d'alimentation via powercfg.exe.</summary>
@@ -54,6 +55,8 @@ public sealed class PowerCfg : IPowerPlanApi
     public bool SetValue(Guid plan, Guid subgroup, Guid setting, int value) =>
         Run($"/setacvalueindex {plan} {subgroup} {setting} {value}") != null
         && Run($"/setdcvalueindex {plan} {subgroup} {setting} {value}") != null;
+
+    public bool Delete(Guid plan) => Run($"/delete {plan}") != null;
 
     public static IReadOnlyList<PowerPlanInfo> ParseList(string text)
     {

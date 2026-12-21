@@ -21,6 +21,12 @@ static class Program
             return;
         }
 
+        if (args.Contains("--uninstall"))
+        {
+            Uninstall();
+            return;
+        }
+
         Lang.Set(null); // langue de Windows, en attendant la configuration
         if (Cli.IsCommand(args))
         {
@@ -96,7 +102,7 @@ static class Program
         if (remote.StandardUser)
             Log.Info(Tr("Compte standard : réglages en lecture seule (réservés aux administrateurs)", "Standard account: settings are read-only (restricted to administrators)"));
         var settings = remote.InitialSettings;
-        if (remote.Fresh && File.Exists(localStore.FilePath))
+        if (remote.Fresh && !remote.StandardUser && !Policies.Current.LockSettings && File.Exists(localStore.FilePath)) // sinon le service la refuserait
         {
             // Premier démarrage du service : il reprend la configuration de l'exe portable
             settings = localStore.Load();
@@ -164,6 +170,22 @@ static class Program
         };
 
         Application.Run(new TrayContext(engine, store, settings, startHidden: (args.Contains("--minimized") || justUpdated) && !restarted, justUpdated));
+    }
+
+    /// <summary>
+    /// Désinstallation du MSI, service déjà arrêté : rend le plan d'alimentation de l'utilisateur et retire ceux de Corral.
+    /// </summary>
+    static void Uninstall()
+    {
+        try
+        {
+            var dir = ServiceHost.DataDirectory;
+            Log.Init(dir);
+            var api = new PowerCfg();
+            PowerPlanManager.RecoverFromCrash(api, Path.Combine(dir, "powerplan.restore"));
+            CoolingPlans.Remove(api, new RuleStore(Path.Combine(dir, "config.json")).Load().CoolingOriginal);
+        }
+        catch (Exception ex) { Log.Error("Désinstallation", ex); }
     }
 
     /// <summary>Charge la configuration et la complète (profil, stratégies, parc, plan du Mode Jeu). Partagé avec le service.</summary>

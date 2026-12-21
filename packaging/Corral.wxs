@@ -75,11 +75,18 @@
                  Before="RemoveAutoStart" Sequence="execute" />
     <CustomAction Id="RemoveAutoStart" BinaryRef="$(var.UtilCA)" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Désinstallation (pas mise à jour) : rend le plan d'alimentation de l'utilisateur et retire ceux des profils de refroidissement -->
+    <SetProperty Id="RemoveCoolingPlans" Value="&quot;[INSTALLFOLDER]Corral.exe&quot; --uninstall"
+                 Before="RemoveCoolingPlans" Sequence="execute" />
+    <CustomAction Id="RemoveCoolingPlans" BinaryRef="$(var.UtilCA)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <!-- Installation interactive ou /passive : lance l'interface à la fin (pas en /qn : déploiement silencieux, ou mise à jour par le service qui la relance lui-même) -->
     <Property Id="WixShellExecTarget" Value="[#CorralExe]" />
     <CustomAction Id="LaunchCorral" BinaryRef="$(var.UtilCA)" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="RemoveAutoStart" Before="RemoveFiles" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <!-- Après l'arrêt du service (StopServices), avant la suppression de l'exe -->
+      <Custom Action="RemoveCoolingPlans" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="LaunchCorral" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt;= 3" />
     </InstallExecuteSequence>
 

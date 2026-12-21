@@ -80,7 +80,7 @@ public sealed class PipeServer : IDisposable
     NamedPipeServerStream? listening;
     bool first;
 
-    /// <param name="firstInstance">Échoue si un autre programme a déjà créé le pipe (protection contre l'usurpation).</param>
+    /// <param name="firstInstance">Attend son tour si un autre programme a déjà créé le pipe (protection contre l'usurpation).</param>
     /// <param name="isAdmin">Détermine si un client est administrateur (remplaçable par les tests).</param>
     public PipeServer(string name, bool firstInstance = true, Func<WindowsIdentity, bool>? isAdmin = null)
     {
@@ -108,10 +108,17 @@ public sealed class PipeServer : IDisposable
         get { lock (clients) return clients.ToList(); }
     }
 
-    /// <summary>Crée la première instance (lève une exception si le nom est pris), puis accepte les clients en arrière-plan.</summary>
+    /// <summary>
+    /// Crée la première instance, puis accepte les clients en arrière-plan. Si un autre programme occupe le nom, le moteur
+    /// doit démarrer quand même (les règles s'appliquent sans interface) : on réessaie jusqu'à ce que le nom se libère.
+    /// </summary>
     public void Start()
     {
-        listening = Create();
+        try { listening = Create(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error(Tr($"Le pipe « {name} » est occupé par un autre programme : interface indisponible, nouvel essai chaque seconde", $"Pipe “{name}” is taken by another program: interface unavailable, retrying every second"), ex);
+        }
         _ = Task.Run(AcceptLoop);
     }
 
@@ -127,12 +134,26 @@ public sealed class PipeServer : IDisposable
         // Lecture/écriture sans « créer une instance » (le client demande ces droits exacts, voir RemoteEngine.ClientRights)
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), RemoteEngine.ClientRights, AccessControlType.Allow));
         var options = PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : 0);
-        first = false;
-        return NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, MaxClients, PipeTransmissionMode.Byte, options, 0, 0, security);
+        var created = NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, MaxClients, PipeTransmissionMode.Byte, options, 0, 0, security);
+        first = false; // seulement après une création réussie : sinon l'essai suivant rejoindrait le pipe d'un autre programme
+        return created;
     }
 
     async Task AcceptLoop()
     {
+        while (listening == null)
+        {
+            try { await Task.Delay(1000, cts.Token); }
+            catch (OperationCanceledException) { return; }
+            lock (clients)
+            {
+                if (cts.IsCancellationRequested)
+                    return;
+                try { listening = Create(); }
+                catch { continue; } // déjà signalé par Start
+            }
+            Log.Info(Tr("Pipe du service disponible : interface de nouveau accessible", "Service pipe available: interface reachable again"));
+        }
         while (!cts.IsCancellationRequested)
         {
             try
@@ -201,7 +222,7 @@ public sealed class PipeServer : IDisposable
         identify.Start();
         identify.Join();
         if (failure != null) // journalisé hors du thread jetable : il peut être resté sous l'identité du client
-            Log.Warn($"Pipe du service : identité du client illisible, traité comme un compte standard ({failure.GetType().Name} : {Log.Reason(failure)})");
+            Log.WarnLimited("identité", $"Pipe du service : identité du client illisible, traité comme un compte standard ({failure.GetType().Name} : {Log.Reason(failure)})");
         var client = new PipeClient(pipe, Protocol.ClientSession(pipe.SafePipeHandle), sid, admin);
         lock (clients)
         {

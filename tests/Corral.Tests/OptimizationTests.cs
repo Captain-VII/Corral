@@ -166,4 +166,29 @@ public class OptimizationTests : IDisposable
         Assert.Empty(gpu.Managed);
         engine.Stop();
     }
+
+    [Fact]
+    public void GpuPreferenceChosenByTheUserIsGivenBack()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "CorralGpu_" + Guid.NewGuid().ToString("N") + ".json");
+        const string path = @"C:\jeux\jeu.exe", mine = "SwapEffectUpgradeEnable=1;GpuPreference=1;";
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(gpuKey);
+            key.SetValue(path, mine);
+            new GpuPreferences(file, gpuKey).Set(path, GpuPreference.HighPerformance);
+            Assert.Equal("SwapEffectUpgradeEnable=1;GpuPreference=2;", key.GetValue(path));
+
+            var restarted = new GpuPreferences(file, gpuKey); // valeur d'avant relue du fichier
+            Assert.Empty(new GpuPreferences(file, gpuKey) { Hive = () => null }.RemoveExcept(Array.Empty<string>())); // personne de connecté
+            Assert.Equal(path, restarted.RemoveExcept(Array.Empty<string>()).Single());
+            Assert.Equal(mine, key.GetValue(path));
+
+            // Fichier de la 3.9.0 : simple liste, la valeur d'avant est inconnue
+            File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(new[] { path }));
+            new GpuPreferences(file, gpuKey).RemoveExcept(Array.Empty<string>());
+            Assert.Null(key.GetValue(path));
+        }
+        finally { File.Delete(file); }
+    }
 }

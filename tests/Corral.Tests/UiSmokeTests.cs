@@ -45,6 +45,45 @@ public class UiSmokeTests
         try { Directory.Delete(dir, true); } catch { }
     }
 
+    [Fact]
+    public void SettingsChangedInAnotherSessionAreTakenOver()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "CorralSync_" + Guid.NewGuid().ToString("N"));
+        RunSta(() =>
+        {
+            var settings = new Settings();
+            var engine = new Engine(RuleStore.Clone(settings), new NoPower(), foregroundPid: () => -1);
+            using var form = new MainForm(engine, new RuleStore(Path.Combine(dir, "config.json")), settings);
+            var other = RuleStore.Clone(settings);
+            other.ProBalance.SystemThreshold = 42;
+            other.NotifyProBalance = true;
+            other.CheckUpdates = false;
+            other.TrayCpuIcon = true;
+            other.Hotkeys.Pause = (int)(Keys.Control | Keys.F9);
+            other.GameMode.BackgroundApps.Add("autre.exe");
+            other.Rules.Add(new Rule { Pattern = "autre.exe" });
+            other.Window.Width = 1234;
+            int hotkeys = 0, display = 0;
+            form.HotkeysChanged += () => hotkeys++;
+            form.DisplayChanged += () => display++;
+
+            form.ReloadSettings(RuleStore.Clone(other));
+            Assert.False(File.Exists(Path.Combine(dir, "config.json"))); // rien à renvoyer au service
+            Assert.NotEqual(1234, settings.Window.Width); // la fenêtre reste celle de cette session
+            other.Window = settings.Window;
+            other.Overlay = settings.Overlay;
+            static string Json(Settings s) => System.Text.Json.JsonSerializer.Serialize(s);
+            Assert.Equal(Json(other), Json(settings));
+            Assert.Contains(All(form).OfType<NumericUpDown>(), n => n.Value == 42);
+            Assert.Equal((1, 1), (hotkeys, display));
+            form.ReloadSettings(RuleStore.Clone(settings)); // rien de changé
+            Assert.Equal((1, 1), (hotkeys, display));
+            form.CloseForReal();
+            engine.Stop();
+        });
+        try { Directory.Delete(dir, true); } catch { }
+    }
+
     static IEnumerable<Control> All(Control root) => root.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
 
     [Fact]

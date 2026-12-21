@@ -159,9 +159,6 @@ public sealed partial class MainForm
 
     readonly ModernButton profileButton = new("");
 
-    /// <summary>Le profil actif a changé (l'icône de notification met son menu à jour).</summary>
-    public event Action? ProfileChanged;
-
     string ProfileButtonText() => Tr($"Profil : {settings.ActiveProfile} ▾", $"Profile: {settings.ActiveProfile} ▾");
 
     void ShowProfileMenu()
@@ -192,13 +189,12 @@ public sealed partial class MainForm
     /// <summary>Active un profil : ses règles remplacent les règles actuelles (rangées dans l'ancien profil).</summary>
     public void SwitchProfile(string name)
     {
-        if (!Profiles.Switch(settings, name))
+        if (Refused("Règles") || !Profiles.Switch(settings, name))
             return;
         SaveAndApply();
         profileButton.Text = ProfileButtonText();
         Log.Info(Tr($"Profil « {settings.ActiveProfile} » activé", $"Profile “{settings.ActiveProfile}” activated"), LogCategory.Rule);
         rulesBanner.Show(Tr($"Profil « {settings.ActiveProfile} » actif : {settings.Rules.Count} règle(s).", $"Profile “{settings.ActiveProfile}” active: {settings.Rules.Count} rule(s)."));
-        ProfileChanged?.Invoke();
     }
 
     void NewProfile()
@@ -232,7 +228,6 @@ public sealed partial class MainForm
         }
         SaveSettings();
         profileButton.Text = ProfileButtonText();
-        ProfileChanged?.Invoke();
     }
 
     void DeleteProfile(string name)
@@ -243,7 +238,6 @@ public sealed partial class MainForm
             return;
         Profiles.Delete(settings, name);
         SaveSettings();
-        ProfileChanged?.Invoke();
     }
 
     ContextMenuStrip BuildRuleMenu()
@@ -315,6 +309,8 @@ public sealed partial class MainForm
 
     void AddRule(Rule? template)
     {
+        if (Refused("Règles")) // Ctrl+N, page Processus, « Ajouter un jeu… »
+            return;
         plans = PowerCfg.List();
         using var dlg = new RuleDialog(template, plans, isNew: true, RunningNames());
         if (dlg.ShowDialog(this) != DialogResult.OK)
@@ -452,16 +448,6 @@ public sealed partial class MainForm
             settings.Rules.AddRange(before);
             SaveAndApply();
         });
-    }
-
-    /// <summary>Règles et profils modifiés ailleurs (ligne de commande) : déjà appliqués par le service, on les affiche.</summary>
-    public void ReloadRules(Settings incoming)
-    {
-        settings.Rules = incoming.Rules;
-        settings.Profiles = incoming.Profiles;
-        settings.ActiveProfile = incoming.ActiveProfile;
-        rulesBanner.Hide(); // « Annuler » remettrait les anciennes règles par-dessus celles-ci
-        RefreshRules();
     }
 
     string RuleOptions(Rule r)

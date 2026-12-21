@@ -64,6 +64,25 @@ public static class Log
 
     public static void Info(string message, LogCategory category = LogCategory.General) => Write(LogLevel.Info, category, message);
     public static void Warn(string message, LogCategory category = LogCategory.General) => Write(LogLevel.Warning, category, message);
+
+    static readonly Dictionary<string, long> limited = new();
+
+    /// <summary>
+    /// Avertissement qu'un client du service peut provoquer à volonté : une fois par minute et par <paramref name="key"/>.
+    /// Les clés doivent rester en nombre borné (compte, commande).
+    /// </summary>
+    public static void WarnLimited(string key, string message)
+    {
+        lock (limited)
+        {
+            var now = Environment.TickCount64;
+            if (limited.TryGetValue(key, out var next) && now < next)
+                return;
+            limited[key] = now + 60_000;
+        }
+        Warn(message);
+    }
+
     public static void Error(string message, Exception? ex = null) =>
         Write(LogLevel.Error, LogCategory.General, ex == null ? message : $"{message} : {ex}");
 

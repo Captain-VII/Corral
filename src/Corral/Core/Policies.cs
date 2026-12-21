@@ -109,8 +109,14 @@ public static class Policies
     }
 
     /// <summary>La page de réglages <paramref name="page"/> est-elle verrouillée (stratégie, ou configuration de parc) ?</summary>
-    public static bool Locks(this PolicySet set, string page, Settings? settings = null) => settings?.Managed?.Contains(page) == true
-        || (set.LockSettings || StandardUser) && page is "Règles" or "ProBalance" or "Mode Jeu" or "Optimisations" or "Refroidissement"
+    public static bool Locks(this PolicySet set, string page, Settings? settings = null) =>
+        StandardUser && IsSettingsPage(page) || set.Enforces(page, settings);
+
+    static bool IsSettingsPage(string page) => page is "Règles" or "ProBalance" or "Mode Jeu" or "Optimisations" or "Refroidissement";
+
+    /// <summary>Page imposée par l'organisation, quel que soit le compte (vérifié aussi par le service).</summary>
+    public static bool Enforces(this PolicySet set, string page, Settings? settings = null) => settings?.Managed?.Contains(page) == true
+        || set.LockSettings && IsSettingsPage(page)
         || page == "Règles" && set.RulesFile != null
         || page == "ProBalance" && set.ProBalance != null
         || page == "Démarrage" && set.DisableStartupManager;

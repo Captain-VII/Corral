@@ -9,6 +9,13 @@
 - **Le plan d'alimentation d'origine n'est plus oublié** si Windows refuse de le rétablir : Corral réessaie chaque minute, puis au démarrage suivant.
 - **Restauration plus sûre.** Un accès refusé sur un réglage n'empêche plus de restaurer les autres, et l'alerte « abaisser la priorité » retient la vraie priorité d'origine.
 - **Modifier une règle n'écrase plus celle d'un autre profil** si le profil change pendant l'édition.
+- **Le verrou des réglages vaut aussi pour la pause, le Mode Jeu et le refroidissement**, en ligne de commande comme dans l'interface. L'interface n'annonce plus une pause, une règle ou un profil que le service refuse.
+- **Deux sessions Windows ouvertes ne s'écrasent plus.** Chaque interface reprend aussitôt les réglages changés dans l'autre.
+- **Votre choix de carte graphique est rendu.** Quand une règle disparaît, Corral remet la préférence que vous aviez dans Windows au lieu de l'effacer.
+- **Désinstallation : votre plan d'alimentation est rétabli** si un profil de refroidissement est actif, et les plans Corral sont supprimés.
+- **Sécurité : compte standard malveillant.** Il ne peut plus noyer le journal, ni empêcher le service de démarrer en occupant son canal de communication.
+- **`Export-CorralRule` accepte un chemin complet** comme `C:\temp\regles.json`.
+- **Fenêtre réduite : l'affichage n'est plus rafraîchi** pour rien.
 
 ## 3.9.0
 

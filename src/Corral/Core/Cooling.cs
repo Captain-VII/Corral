@@ -41,6 +41,19 @@ public static class CoolingPlans
     public static bool IsCorralPlan(Guid plan) => Profiles.Values.Any(p => p.Plan == plan);
 
     /// <summary>
+    /// Désinstallation : si un plan Corral est actif, rend celui de l'utilisateur (à défaut, « Utilisation normale »),
+    /// puis supprime les plans Corral.
+    /// </summary>
+    public static void Remove(IPowerPlanApi api, Guid? original)
+    {
+        var plans = api.Plans().Select(p => p.Id).ToHashSet();
+        if (api.GetActive() is { } active && IsCorralPlan(active))
+            api.SetActive(original is { } o && plans.Contains(o) ? o : WindowsBalanced);
+        foreach (var p in Profiles.Values.Where(p => plans.Contains(p.Plan)))
+            api.Delete(p.Plan); // Windows refuse de supprimer un plan resté actif
+    }
+
+    /// <summary>
     /// Crée le plan du profil s'il manque (copie de <paramref name="source"/>), puis pose ses valeurs : un plan modifié
     /// à la main est ainsi réparé à chaque application. Renvoie le plan à activer, ou null si powercfg échoue.
     /// </summary>
