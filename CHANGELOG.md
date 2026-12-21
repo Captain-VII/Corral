@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## À venir
+
+- **Corral ne règle plus les ventilateurs.** Le pilotage de la carte graphique ajouté en 3.9.0 est retiré, avec sa stratégie de groupe `DisableFanControl` (la valeur de registre est ignorée). La carte gère seule ses ventilateurs. La page Refroidissement garde les profils d'alimentation, et les courbes de température et de vitesse en lecture seule.
+
 ## 3.9.0
 
 - **Vous réglez la vitesse des ventilateurs de la carte graphique.** Avec une carte NVIDIA, la page Refroidissement propose cinq choix : Automatique, Silencieux, Équilibré, Performance et Plein régime. Hors Automatique, la vitesse suit la température, jamais sous 20 % ni sous le minimum de la carte, et passe à 100 % dès 83 °C. Le réglage demande le service Corral (installation MSI) et un compte administrateur.

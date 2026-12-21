@@ -19,6 +19,11 @@ internal interface INvml
 /// </summary>
 public static class GpuFans
 {
+    /// <summary>Bornes d'une température plausible (°C) : hors de là, le capteur est absent ou faux.</summary>
+    public const double MinValidC = 1, MaxValidC = 120;
+
+    public static bool IsPlausible(double tempC) => tempC >= MinValidC && tempC <= MaxValidC;
+
     /// <summary>Lit la carte. Renvoie null (« indisponible ») sans lever d'exception si NVML manque ou ne répond pas.</summary>
     public static GpuReading? Read() => Read(new NvmlNative());
 
@@ -88,7 +93,7 @@ internal sealed class NvmlNative : INvml
             var name = new StringBuilder(NameLength);
             if (nvmlDeviceGetName(device, name, NameLength) != Success)
                 return null;
-            if (nvmlDeviceGetTemperature(device, TemperatureGpu, out var temp) != Success || !FanCurves.IsPlausible(temp))
+            if (nvmlDeviceGetTemperature(device, TemperatureGpu, out var temp) != Success || !GpuFans.IsPlausible(temp))
                 return null;
 
             if (nvmlDeviceGetNumFans(device, out var fanCount) != Success)

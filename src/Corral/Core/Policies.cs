@@ -13,10 +13,9 @@ namespace Corral.Core;
 /// <param name="ConfigFile">Configuration de parc signée (chemin, partage ou https), voir <see cref="Fleet"/>.</param>
 /// <param name="ConfigPublicKey">Clé publique de l'organisation qui a signé <paramref name="ConfigFile"/>.</param>
 /// <param name="AllowStandardUsers">Les comptes standard peuvent modifier les réglages via le service (par défaut : administrateurs seulement).</param>
-/// <param name="DisableFanControl">Corral ne pilote jamais les ventilateurs. Absente : fonction permise, éteinte tant que personne ne l'allume.</param>
 public sealed record PolicySet(bool LockSettings = false, bool DisableUpdates = false, bool? ProBalance = null,
     string? RulesFile = null, bool DisableProcessTermination = false, bool DisableStartupManager = false,
-    string? ConfigFile = null, string? ConfigPublicKey = null, bool AllowStandardUsers = false, bool DisableFanControl = false)
+    string? ConfigFile = null, string? ConfigPublicKey = null, bool AllowStandardUsers = false)
 {
     public bool Any => this != new PolicySet();
 
@@ -75,18 +74,7 @@ public static class Policies
         string? Text(string name) => key.GetValue(name) is string v && !string.IsNullOrWhiteSpace(v) ? Environment.ExpandEnvironmentVariables(v.Trim()) : null;
         return new PolicySet(Flag("LockSettings"), Flag("DisableUpdates"), Tri("ProBalance"), Text("RulesFile"),
             Flag("DisableProcessTermination"), Flag("DisableStartupManager"), Text("ConfigFile"), Text("ConfigPublicKey"),
-            Flag("AllowStandardUsers"), Flag("DisableFanControl"));
-    }
-
-    /// <summary>
-    /// Stratégie « Interdire le pilotage des ventilateurs », relue dans le registre à chaque appel : le régulateur la lit
-    /// à chaque tick (C14), sans attendre un redémarrage. Une erreur de lecture lève : le régulateur la compte comme posée.
-    /// </summary>
-    public static bool FanControlDisabled()
-    {
-        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-        using var key = hklm.OpenSubKey(KeyPath);
-        return key?.GetValue("DisableFanControl") is int v && v != 0;
+            Flag("AllowStandardUsers"));
     }
 
     /// <summary>Attente maximale du fichier de règles imposées (<see cref="PolicySet.RulesFile"/>).</summary>
