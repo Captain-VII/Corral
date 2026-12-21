@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## À venir
+## 3.10.0
 
 - **Corral ne règle plus les ventilateurs.** Le pilotage de la carte graphique ajouté en 3.9.0 est retiré, avec sa stratégie de groupe `DisableFanControl` (la valeur de registre est ignorée). La carte gère seule ses ventilateurs. La page Refroidissement garde les profils d'alimentation, et les courbes de température et de vitesse en lecture seule.
 - **Sécurité : dossier du service.** Si un compte standard a créé `C:\ProgramData\Corral` avant l'installation, le service l'écarte et en crée un protégé. Sans dossier protégé, il refuse les mises à jour.
