@@ -540,6 +540,39 @@ public class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FailedInstallerReopensTheInterfaces()
+    {
+        WriteQuietConfig();
+        using var host = StartHost();
+        var launched = new List<(string Args, int Session)>();
+        host.LaunchInterface = (args, session) => launched.Add((args, session));
+        host.RunInstaller = _ => Task.FromResult(1618); // une autre installation est en cours
+        using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        host.Updating = true;
+
+        await host.InstallAsync("Corral-update.msi");
+
+        Assert.False(host.Updating);
+        Assert.Equal(("--minimized", Process.GetCurrentProcess().SessionId), Assert.Single(launched));
+        Assert.False(File.Exists(Path.Combine(dir, "relaunch.json")));
+    }
+
+    [Fact]
+    public void FolderCreatedByAnotherAccountIsSetAside()
+    {
+        var data = Path.Combine(dir, "Corral");
+        Directory.CreateDirectory(Path.Combine(data, "update")); // préparé avant l'installation
+        int checks = 0;
+        Assert.True(ServiceHost.Secure(data, _ => ++checks > 1)); // l'ancien n'est pas sûr, le nouveau l'est
+        Assert.True(Directory.Exists(data));
+        Assert.False(Directory.Exists(Path.Combine(data, "update")));
+        Assert.Single(Directory.GetDirectories(dir, "Corral.ecarte-*"));
+        Assert.True(new DirectoryInfo(data).GetAccessControl().AreAccessRulesProtected);
+
+        Assert.False(ServiceHost.Secure(Path.Combine(dir, "Autre"), _ => false)); // recréé par un autre compte : pas de mise à jour
+    }
+
+    [Fact]
     public void PipeNameCannotBeSquatted()
     {
         using var host = StartHost();

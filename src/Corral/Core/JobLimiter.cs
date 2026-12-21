@@ -14,10 +14,11 @@ public static class JobLimiter
     const int JobObjectExtendedLimitInformation = 9;
     const int JobObjectCpuRateControlInformation = 15;
     const uint JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x100;
+    const uint JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x1000;
     const uint JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x1;
     const uint JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x4;
 
-    /// <summary>Place le processus dans un job limité ; renvoie le handle du job, à passer à <see cref="Lift"/> puis <see cref="Close"/>.</summary>
+    /// <summary>Place le processus (pas ceux qu'il lancera : ils ont leur propre règle) dans un job limité ; renvoie le handle du job, à passer à <see cref="Lift"/> puis <see cref="Close"/>.</summary>
     public static IntPtr Apply(Process process, int? cpuPercent, int? memoryMb)
     {
         var job = CreateJobObject(IntPtr.Zero, null);
@@ -34,13 +35,14 @@ public static class JobLimiter
                 };
                 Set(job, JobObjectCpuRateControlInformation, cpu);
             }
+            var ext = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            ext.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
             if (memoryMb is > 0)
             {
-                var ext = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-                ext.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+                ext.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
                 ext.ProcessMemoryLimit = (UIntPtr)((ulong)memoryMb.Value * 1024 * 1024);
-                Set(job, JobObjectExtendedLimitInformation, ext);
             }
+            Set(job, JobObjectExtendedLimitInformation, ext);
             if (!AssignProcessToJobObject(job, process.Handle))
                 throw new Win32Exception();
             return job;
@@ -70,8 +72,9 @@ public static class JobLimiter
             (ext.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY) != 0 ? (ulong)ext.ProcessMemoryLimit : 0);
     }
 
-    public static bool IsInJob(Process process) =>
-        IsProcessInJob(process.Handle, IntPtr.Zero, out var result) && result;
+    /// <param name="job">Job précis, ou zéro pour n'importe lequel.</param>
+    public static bool IsInJob(Process process, IntPtr job = default) =>
+        IsProcessInJob(process.Handle, job, out var result) && result;
 
     static void Set<T>(IntPtr job, int infoClass, T info) where T : struct
     {

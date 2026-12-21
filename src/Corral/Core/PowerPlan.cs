@@ -123,12 +123,26 @@ public sealed class PowerPlanManager
     readonly List<(ProcKey Key, Guid Plan)> requests = new();
     Guid? original;
     Guid? applied;
+    /// <summary>Restauration refusée par Windows : prochain essai (Environment.TickCount64), null si aucune n'est en attente.</summary>
+    long? retryAt;
 
     public PowerPlanManager(IPowerPlanApi api, string? stateFile)
     {
         this.api = api;
         this.stateFile = stateFile;
+        // RecoverFromCrash n'a pas réussi : le plan noté reste celui à restaurer, pas le plan actif
+        if (ReadState(stateFile) is { } pending)
+        {
+            original = pending;
+            applied = api.GetActive() ?? Guid.Empty;
+            Postpone();
+        }
     }
+
+    /// <summary>Délai entre deux essais de restauration : powercfg peut bloquer le moteur 10 s à chaque fois.</summary>
+    internal TimeSpan RetryDelay { get; init; } = TimeSpan.FromMinutes(1);
+
+    void Postpone() => retryAt = Environment.TickCount64 + (long)RetryDelay.TotalMilliseconds;
 
     public void OnStart(ProcKey key, Guid plan)
     {
@@ -177,14 +191,20 @@ public sealed class PowerPlanManager
         if (original == null)
             return;
         original = plan;
+        if (retryAt != null)
+            retryAt = 0; // choix de l'utilisateur pendant une restauration en attente : appliqué au prochain passage
         WriteState(plan);
     }
 
     /// <summary>Restaure le plan d'origine si plus aucune demande ne tient après <see cref="Release"/>.</summary>
     public void Settle()
     {
-        if (requests.Count == 0 && original != null)
-            RestoreAll();
+        if (requests.Count > 0 || original == null || retryAt > Environment.TickCount64)
+            return;
+        // Après un échec, l'utilisateur a pu choisir un autre plan lui-même : on n'y touche plus
+        if (retryAt != null && api.GetActive() is { } active && applied != Guid.Empty && active != applied)
+            applied = original;
+        RestoreAll();
     }
 
     public void RestoreAll()
@@ -194,9 +214,17 @@ public sealed class PowerPlanManager
         {
             if (api.SetActive(o))
                 Log.Info(Tr($"Plan d'alimentation restauré : {o}", $"Power plan restored: {o}"), LogCategory.Power);
+            else if (!IsGone(api, o))
+            {
+                // Plan et fichier gardés : nouvel essai plus tard, ou au prochain démarrage
+                Log.Warn(Tr($"Plan d'alimentation non restauré, nouvel essai plus tard : {o}", $"Power plan not restored, will retry later: {o}"), LogCategory.Power);
+                Postpone();
+                return;
+            }
         }
         original = null;
         applied = null;
+        retryAt = null;
         DeleteState();
     }
 
@@ -207,14 +235,32 @@ public sealed class PowerPlanManager
         {
             if (!File.Exists(stateFile))
                 return;
-            if (Guid.TryParse(File.ReadAllText(stateFile).Trim(), out var plan) && api.SetActive(plan))
-                Log.Info(Tr($"Plan d'alimentation d'origine restauré après un arrêt inattendu : {plan}", $"Original power plan restored after an unexpected stop: {plan}"), LogCategory.Power);
+            if (ReadState(stateFile) is { } plan)
+            {
+                if (api.SetActive(plan))
+                    Log.Info(Tr($"Plan d'alimentation d'origine restauré après un arrêt inattendu : {plan}", $"Original power plan restored after an unexpected stop: {plan}"), LogCategory.Power);
+                else if (!IsGone(api, plan))
+                    return; // fichier gardé : PowerPlanManager réessaiera
+            }
             File.Delete(stateFile);
         }
         catch (Exception ex)
         {
             Log.Error("Restauration du plan d'alimentation", ex);
         }
+    }
+
+    /// <summary>Le plan n'existe plus : inutile de réessayer. Une liste vide veut dire que powercfg ne répond pas.</summary>
+    static bool IsGone(IPowerPlanApi api, Guid plan)
+    {
+        var plans = api.Plans();
+        return plans.Count > 0 && plans.All(p => p.Id != plan);
+    }
+
+    static Guid? ReadState(string? file)
+    {
+        try { return File.Exists(file) && Guid.TryParse(File.ReadAllText(file).Trim(), out var plan) ? plan : null; }
+        catch { return null; }
     }
 
     void Apply(Guid plan)

@@ -195,6 +195,49 @@ public class EngineTests : IDisposable
     }
 
     [Fact]
+    public void JobLimitsDoNotReachLaunchedPrograms()
+    {
+        var child = procs.Ping(name + "_jeu"); // ne sert qu'à copier l'exe
+        var launcher = procs.Cmd(name);
+        var job = JobLimiter.Apply(launcher, 20, 512);
+        try
+        {
+            launcher.StandardInput.WriteLine($"\"{child.MainModule!.FileName}\" -n 60 127.0.0.1");
+            Process? launched = null;
+            Assert.True(SpinWait.SpinUntil(() => (launched = Process.GetProcessesByName(name + "_jeu").FirstOrDefault(p => p.Id != child.Id)) != null, 10_000));
+            Assert.True(JobLimiter.IsInJob(launcher, job));
+            Assert.False(JobLimiter.IsInJob(launched!, job));
+        }
+        finally
+        {
+            JobLimiter.Close(job);
+        }
+    }
+
+    [Fact]
+    public void AlertLoweringRemembersThePriorityBeforeTheBoost()
+    {
+        var app = procs.Cmd(name); // ≈ 7 Mo, au-dessus du seuil de 1 Mo
+        Thread.Sleep(300);
+        var clock = DateTime.UtcNow;
+        var settings = RuleFor(new Rule { Pattern = name, AlertMemoryMB = 1, AlertMinutes = 1, AlertAction = AlertAction.Lower });
+        settings.ForegroundBoost.Enabled = true;
+        var engine = new Engine(settings, new FakePower(), foregroundPid: () => app.Id, clock: () => clock);
+        engine.TickOnce();
+        app.Refresh();
+        Assert.Equal(ProcessPriorityClass.AboveNormal, app.PriorityClass);
+
+        clock = clock.AddMinutes(2);
+        engine.TickOnce();
+        app.Refresh();
+        Assert.Equal(ProcessPriorityClass.Idle, app.PriorityClass);
+
+        engine.Stop();
+        app.Refresh();
+        Assert.Equal(ProcessPriorityClass.Normal, app.PriorityClass);
+    }
+
+    [Fact]
     public void AccessDeniedIsTriedOnceThenIgnored()
     {
         using var engine = new Engine(new Settings(), new FakePower(), foregroundPid: () => -1);
@@ -204,6 +247,7 @@ public class EngineTests : IDisposable
         Assert.False(engine.TryDo(key, "test", Denied));
         Assert.False(engine.TryDo(key, "test", Denied));
         Assert.Equal(1, calls);
+        Assert.True(engine.TryDo(key, "autre action", () => { })); // un refus ne bloque pas les autres réglages, ni leur restauration
         Assert.True(engine.TryDo(key with { Pid = int.MaxValue - 1 }, "test", () => { }));
     }
 }

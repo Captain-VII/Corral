@@ -3,6 +3,12 @@
 ## À venir
 
 - **Corral ne règle plus les ventilateurs.** Le pilotage de la carte graphique ajouté en 3.9.0 est retiré, avec sa stratégie de groupe `DisableFanControl` (la valeur de registre est ignorée). La carte gère seule ses ventilateurs. La page Refroidissement garde les profils d'alimentation, et les courbes de température et de vitesse en lecture seule.
+- **Sécurité : dossier du service.** Si un compte standard a créé `C:\ProgramData\Corral` avant l'installation, le service l'écarte et en crée un protégé. Sans dossier protégé, il refuse les mises à jour.
+- **Une mise à jour qui échoue ne bloque plus l'interface.** Elle est relancée, le code de l'installeur est noté dans le journal, et un téléchargement figé est abandonné après 15 minutes.
+- **CPU max et RAM max ne visent que le programme de la règle.** Un jeu lancé par un lanceur limité n'est plus bridé. Pour un programme à plusieurs processus, chacun a son propre plafond.
+- **Le plan d'alimentation d'origine n'est plus oublié** si Windows refuse de le rétablir : Corral réessaie chaque minute, puis au démarrage suivant.
+- **Restauration plus sûre.** Un accès refusé sur un réglage n'empêche plus de restaurer les autres, et l'alerte « abaisser la priorité » retient la vraie priorité d'origine.
+- **Modifier une règle n'écrase plus celle d'un autre profil** si le profil change pendant l'édition.
 
 ## 3.9.0
 

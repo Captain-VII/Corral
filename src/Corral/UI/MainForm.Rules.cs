@@ -330,9 +330,17 @@ public sealed partial class MainForm
         if (i < 0)
             return;
         plans = PowerCfg.List();
-        using var dlg = new RuleDialog(settings.Rules[i], plans, isNew: false, RunningNames());
+        var (profile, rule) = (settings.ActiveProfile, settings.Rules[i]);
+        using var dlg = new RuleDialog(rule, plans, isNew: false, RunningNames());
         if (dlg.ShowDialog(this) != DialogResult.OK)
             return;
+        // Le profil (zone de notification) ou les règles (ligne de commande) ont pu changer pendant l'édition
+        i = Profiles.IndexOf(settings, profile, rule);
+        if (i < 0)
+        {
+            MessageBox.Show(this, Tr("Cette règle n'est plus dans le profil actif : vos modifications n'ont pas été enregistrées.", "This rule is no longer in the active profile: your changes were not saved."), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
         settings.Rules[i] = dlg.Result;
         SaveAndApply(i);
     }
@@ -452,6 +460,7 @@ public sealed partial class MainForm
         settings.Rules = incoming.Rules;
         settings.Profiles = incoming.Profiles;
         settings.ActiveProfile = incoming.ActiveProfile;
+        rulesBanner.Hide(); // « Annuler » remettrait les anciennes règles par-dessus celles-ci
         RefreshRules();
     }
 

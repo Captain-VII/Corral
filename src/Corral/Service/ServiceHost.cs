@@ -52,6 +52,8 @@ public sealed class ServiceHost : IDisposable
     Task<FleetConfig?>? lateFleet;
     int updating;
     bool disposed;
+    /// <summary>Le dossier du service n'a pas pu être protégé : aucune mise à jour (l'installeur pourrait y être remplacé).</summary>
+    bool unprotected;
 
     string RelaunchFile => Path.Combine(dir, "relaunch.json");
     /// <summary>Présent dès qu'une interface a envoyé sa configuration : avant, celle de l'exe portable peut être reprise.</summary>
@@ -120,15 +122,14 @@ public sealed class ServiceHost : IDisposable
     public static ServiceHost StartService()
     {
         var dir = DataDirectory;
-        Directory.CreateDirectory(dir);
-        Secure(dir);
+        bool secured = Secure(dir); // avant le journal : ses fichiers héritent des droits du dossier
         Log.Init(dir);
         Log.EnableEventLog();
         Log.Info(Tr($"Service Corral {Updater.CurrentVersion.ToString(3)} démarré", $"Corral service {Updater.CurrentVersion.ToString(3)} started"));
-        var host = new ServiceHost(dir, Protocol.PipeName, Policies.Current);
+        var host = new ServiceHost(dir, Protocol.PipeName, Policies.Current) { unprotected = !secured };
         Lang.Set(host.settings.Language);
         host.Start();
-        host.RelaunchInterfaces();
+        host.RelaunchInterfaces("--updated");
         return host;
     }
 
@@ -165,9 +166,16 @@ public sealed class ServiceHost : IDisposable
         Log.Info(Tr($"Configuration de parc n° {next?.Serial} appliquée", $"Fleet configuration #{next?.Serial} applied"));
     }
 
-    /// <summary>Seuls SYSTEM et les administrateurs écrivent dans le dossier ; les utilisateurs le lisent (journal).</summary>
-    static void Secure(string dir)
+    /// <summary>
+    /// Seuls SYSTEM et les administrateurs écrivent dans le dossier ; les utilisateurs le lisent (journal).
+    /// Tout compte peut créer un dossier dans ProgramData : s'il a créé celui-ci avant l'installation, il en reste
+    /// propriétaire (donc maître des droits). Ce dossier est alors écarté, jamais réutilisé.
+    /// Renvoie faux si le dossier n'est pas sûr.
+    /// </summary>
+    /// <param name="trusted">Le dossier appartient-il à SYSTEM ou aux administrateurs ? (remplacé par les tests)</param>
+    internal static bool Secure(string dir, Func<string, bool>? trusted = null)
     {
+        trusted ??= OwnedByAdministrators;
         try
         {
             var security = new DirectorySecurity();
@@ -178,12 +186,34 @@ public sealed class ServiceHost : IDisposable
             Allow(WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl);
             Allow(WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.FullControl);
             Allow(WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute);
+            if (Directory.Exists(dir) && !trusted(dir))
+            {
+                var aside = dir + ".ecarte-" + Guid.NewGuid().ToString("N");
+                Directory.Move(dir, aside);
+                Log.Warn(Tr($"Dossier du service créé par un compte non administrateur : écarté dans {aside}", $"Service folder created by a non-administrator account: moved aside to {aside}"));
+            }
+            if (!Directory.Exists(dir))
+            {
+                security.CreateDirectory(dir); // droits posés dès la création : personne n'y glisse de sous-dossier
+                if (!trusted(dir))
+                    throw new UnauthorizedAccessException(Tr("Le dossier du service a été recréé par un autre compte.", "The service folder was recreated by another account."));
+            }
             new DirectoryInfo(dir).SetAccessControl(security);
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error("Protection du dossier du service", ex);
+            return false;
         }
+    }
+
+    static bool OwnedByAdministrators(string dir)
+    {
+        if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
+            return false; // lien vers un autre dossier : le propriétaire lu serait celui de la cible
+        var owner = (SecurityIdentifier?)new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+        return owner != null && (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
     }
 
     RegistryKey? OpenUserHive()
@@ -362,7 +392,9 @@ public sealed class ServiceHost : IDisposable
     async Task UpdateAsync(PipeClient client, long id)
     {
         string? error = null;
-        if (policies.DisableUpdates)
+        if (unprotected)
+            error = Tr("Mise à jour refusée : le dossier du service n'est pas protégé (voir le journal).", "Update refused: the service folder is not protected (see the log).");
+        else if (policies.DisableUpdates)
             error = Tr("Mises à jour désactivées par votre organisation.", "Updates disabled by your organization.");
         else if (Interlocked.Exchange(ref updating, 1) == 1)
             error = Tr("Une mise à jour est déjà en cours.", "An update is already in progress.");
@@ -375,18 +407,15 @@ public sealed class ServiceHost : IDisposable
         {
             var info = await Updater.CheckAsync() ?? throw new InvalidOperationException(Tr("Corral est déjà à jour.", "Corral is already up to date."));
             var folder = Path.Combine(dir, "update");
-            var msi = await Updater.DownloadMsiAsync(info, folder);
-            // Les interfaces vont se fermer : le nouveau service les relancera dans leurs sessions
-            var sessions = server.Clients.Select(c => c.SessionId).Where(s => s > 0).Distinct().ToArray();
-            File.WriteAllText(RelaunchFile, JsonSerializer.Serialize(sessions));
-            client.Send(new PipeMessage { Type = MessageType.Result, Id = id });
-            server.Broadcast(new PipeMessage { Type = MessageType.Updating });
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true); // recréé avec les droits du dossier du service, quels que soient ceux d'avant
+            using var limit = new CancellationTokenSource(DownloadTimeout); // un réseau figé bloquerait toute mise à jour suivante
+            string msi;
+            try { msi = await Updater.DownloadMsiAsync(info, folder, limit.Token); }
+            catch (OperationCanceledException) { throw new System.TimeoutException(Tr("Téléchargement trop long, abandonné.", "Download took too long, cancelled.")); }
             Log.Info(Tr($"Installation de la version {info.Version.ToString(3)}", $"Installing version {info.Version.ToString(3)}"), LogCategory.Update);
-            await Task.Delay(2000); // laisse les interfaces se fermer (fichier en cours d'utilisation sinon)
-            Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{msi}\" /qn /norestart /l*v \"{Path.Combine(folder, "install.log")}\"")
-            {
-                UseShellExecute = false,
-            });
+            client.Send(new PipeMessage { Type = MessageType.Result, Id = id });
+            await InstallAsync(msi);
         }
         catch (Exception ex)
         {
@@ -395,6 +424,46 @@ public sealed class ServiceHost : IDisposable
             Interlocked.Exchange(ref updating, 0);
         }
     }
+
+    static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Ferme les interfaces puis lance l'installeur. S'il réussit, il arrête ce service et le nouveau relance les interfaces.
+    /// S'il se termine alors que ce service tourne encore (autre installation en cours…), rien n'a été remplacé :
+    /// les interfaces sont relancées ici.
+    /// </summary>
+    internal async Task InstallAsync(string msi)
+    {
+        var sessions = server.Clients.Select(c => c.SessionId).Where(s => s > 0).Distinct().ToArray();
+        File.WriteAllText(RelaunchFile, JsonSerializer.Serialize(sessions));
+        server.Broadcast(new PipeMessage { Type = MessageType.Updating });
+        await Task.Delay(2000); // laisse les interfaces se fermer (fichier en cours d'utilisation sinon)
+        try
+        {
+            var code = await RunInstaller(msi);
+            Log.Warn(Tr($"L'installeur s'est terminé sans remplacer le service (code {code})", $"The installer ended without replacing the service (code {code})"), LogCategory.Update);
+        }
+        catch (Exception ex) { Log.Error("Lancement de l'installeur", ex); }
+        lock (sync)
+            if (disposed)
+                return;
+        Updating = false;
+        RelaunchInterfaces("--minimized");
+    }
+
+    /// <summary>Lance l'installeur et renvoie son code de sortie (remplacé par les tests).</summary>
+    internal Func<string, Task<int>> RunInstaller { get; set; } = async msi =>
+    {
+        using var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{msi}\" /qn /norestart /l*v \"{Path.Combine(Path.GetDirectoryName(msi)!, "install.log")}\"")
+        {
+            UseShellExecute = false,
+        })!;
+        await p.WaitForExitAsync();
+        return p.ExitCode;
+    };
+
+    /// <summary>Lance l'interface dans une session, avec un argument (remplacé par les tests).</summary>
+    internal Action<string, int> LaunchInterface { get; set; } = (args, session) => SessionLauncher.Launch(Environment.ProcessPath!, args, session);
 
     void AddToRelaunch(int session)
     {
@@ -410,8 +479,8 @@ public sealed class ServiceHost : IDisposable
         }
     }
 
-    /// <summary>Après une mise à jour : relance l'interface dans les sessions où elle tournait.</summary>
-    void RelaunchInterfaces()
+    /// <summary>Après une mise à jour, réussie ou non : relance l'interface dans les sessions où elle tournait.</summary>
+    void RelaunchInterfaces(string args)
     {
         try
         {
@@ -424,7 +493,7 @@ public sealed class ServiceHost : IDisposable
                 return;
             foreach (var session in sessions)
             {
-                try { SessionLauncher.Launch(Environment.ProcessPath!, "--updated", session); }
+                try { LaunchInterface(args, session); }
                 catch (Exception ex) { Log.Warn(Tr($"Relance de l'interface (session {session}) : {ex.Message}", $"Interface relaunch (session {session}): {ex.Message}")); }
             }
         }

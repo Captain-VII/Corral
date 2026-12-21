@@ -27,7 +27,7 @@ Si plusieurs règles correspondent, c'est la première de la liste qui s'appliqu
 - **Cœurs** : limite le programme à certains cœurs. Corral propose des choix adaptés au processeur (cœurs performants, CCD avec V-Cache, sans SMT).
     - **Mode souple (CPU Sets)** : au lieu de l'interdire ailleurs, Windows place le programme de préférence sur ces cœurs et peut en déborder si besoin. Plus doux que l'affinité stricte, souvent mieux toléré par les jeux récents.
 - **Plan d'alimentation** : activé tant que le programme tourne, puis le plan d'origine revient.
-- **CPU max et RAM max** : plafonds stricts, appliqués au lancement du programme.
+- **CPU max et RAM max** : plafonds stricts, appliqués au lancement du programme, à chaque processus de ce nom. Les autres programmes qu'il lance ne sont pas limités.
 - **Mode efficacité, priorités disque et mémoire, carte graphique** : réglages avancés de Windows 11.
 - **Automatisations** : empêcher la mise en veille, bloquer le programme (ou n'en autoriser qu'une instance), surveiller sa consommation et prévenir, abaisser ou fermer au-delà d'un seuil.
 
