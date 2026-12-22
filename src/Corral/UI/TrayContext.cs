@@ -47,6 +47,9 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>Le Mode Jeu ne se bascule ni au compte standard ni sous verrou (politique ou réglages gérés).</summary>
     internal static bool GameModeAllowed(Settings settings) => !Policies.StandardUser && !Policies.Current.Locks("Mode Jeu", settings);
 
+    /// <summary>La pause suspend les règles : refusée au compte standard et quand les règles sont verrouillées.</summary>
+    internal static bool PauseAllowed(Settings settings) => !Policies.Current.Locks("Règles", settings);
+
     public TrayContext(IEngine engine, ISettingsStore store, Settings settings, bool startHidden, bool justUpdated = false)
     {
         this.engine = engine;
@@ -54,11 +57,7 @@ public sealed class TrayContext : ApplicationContext
         this.settings = settings;
         form = new MainForm(engine, store, settings);
         form.CheckUpdatesRequested += (_, _) => CheckForUpdates(manual: true);
-        form.PauseRequested += paused =>
-        {
-            if (!Policies.StandardUser) // compte standard : le service refuserait la pause
-                pauseItem!.Checked = paused; // l'élément de menu applique la pause au moteur
-        };
+        form.PauseRequested += value => SetPaused(value);
         form.DisplayChanged += ApplyDisplay;
         form.RestartRequested += Restart;
         // La fenêtre (créée ci-dessus) a installé le contexte de synchronisation de l'interface.
@@ -67,8 +66,8 @@ public sealed class TrayContext : ApplicationContext
         {
             // Le service installe une mise à jour : il relancera l'interface ensuite
             remote.ServiceUpdating += () => ui.Post(_ => Exit(), null);
-            // Règles modifiées en ligne de commande
-            remote.SettingsChanged += incoming => ui.Post(_ => form.ReloadRules(incoming), null);
+            // Réglages modifiés en ligne de commande ou par l'interface d'une autre session
+            remote.SettingsChanged += incoming => ui.Post(_ => form.ReloadSettings(incoming), null);
             remote.ConnectionChanged += connected => ui.Post(_ =>
             {
                 if (!exiting)
@@ -83,9 +82,8 @@ public sealed class TrayContext : ApplicationContext
         menu.Items.Add(Tr("Ouvrir", "Open"), null, (_, _) => ShowForm());
         updateItem.Click += (_, _) => OfferUpdate();
         menu.Items.Add(updateItem);
-        pauseItem = new ToolStripMenuItem("Pause") { CheckOnClick = true, ToolTipText = Tr("Suspend toutes les règles et ProBalance", "Suspends all rules and ProBalance") };
-        pauseItem.CheckedChanged += (_, _) => engine.SetPaused(pauseItem.Checked);
-        pauseItem.Enabled = !Policies.StandardUser;
+        pauseItem = new ToolStripMenuItem("Pause") { ToolTipText = Tr("Suspend toutes les règles et ProBalance", "Suspends all rules and ProBalance") };
+        pauseItem.Click += (_, _) => SetPaused(!paused);
         menu.Items.Add(pauseItem);
         proBalanceItem.ToolTipText = Tr("Activer ou désactiver ProBalance", "Turn ProBalance on or off");
         proBalanceItem.Click += (_, _) => form.SetProBalanceEnabled(!settings.ProBalance.Enabled);
@@ -117,6 +115,8 @@ public sealed class TrayContext : ApplicationContext
         menu.Items.Add(overlayItem);
         menu.Opening += (_, _) =>
         {
+            pauseItem.Checked = paused;
+            pauseItem.Enabled = PauseAllowed(settings);
             proBalanceItem.Checked = settings.ProBalance.Enabled;
             gameItem.Checked = gameActive;
             var cooling = CoolingPlans.ProfileOf(new PowerCfg().GetActive());
@@ -157,6 +157,7 @@ public sealed class TrayContext : ApplicationContext
         // Infobulle, icône CPU et mini-fenêtre (mises à jour sur le thread de l'interface)
         engine.SnapshotReady += snap => ui.Post(_ =>
         {
+            paused = snap.Paused; // aussi mis en pause par une autre session ou la ligne de commande
             if (exiting)
                 return;
             var text = $"Corral — CPU {snap.SystemCpu:0} %" + (snap.Paused ? Tr(" (en pause)", " (paused)") : "")
@@ -216,6 +217,18 @@ public sealed class TrayContext : ApplicationContext
             };
             updateTimer.Start();
         }
+    }
+
+    bool paused;
+
+    /// <summary>Met en pause ou reprend ; faux si c'est refusé.</summary>
+    bool SetPaused(bool value)
+    {
+        if (!PauseAllowed(settings))
+            return false;
+        paused = value; // en attendant le prochain instantané
+        engine.SetPaused(value);
+        return true;
     }
 
     void FillProfiles()
@@ -309,8 +322,9 @@ public sealed class TrayContext : ApplicationContext
         });
         Add(settings.Hotkeys.Pause, "Pause", () =>
         {
-            pauseItem.Checked = !pauseItem.Checked;
-            Balloon("Corral", pauseItem.Checked
+            Balloon("Corral", !SetPaused(!paused)
+                ? Tr("La pause est verrouillée : règles réservées aux administrateurs ou gérées par votre organisation.", "Pausing is locked: rules are restricted to administrators or managed by your organization.")
+                : paused
                 ? Tr("En pause : règles et ProBalance suspendus.", "Paused: rules and ProBalance suspended.")
                 : Tr("Reprise : règles et ProBalance de nouveau actifs.", "Resumed: rules and ProBalance active again."));
         });

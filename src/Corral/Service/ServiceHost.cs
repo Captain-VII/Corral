@@ -21,20 +21,9 @@ public sealed class CorralService : ServiceBase
         ServiceName = Name;
         CanStop = true;
         CanShutdown = true;
-        CanHandlePowerEvent = true;
     }
 
     protected override void OnStart(string[] args) => host = ServiceHost.StartService();
-
-    // Veille : les ventilateurs sont rendus à la carte ; à la reprise, le choix revient au tick suivant
-    protected override bool OnPowerEvent(PowerBroadcastStatus status)
-    {
-        if (status == PowerBroadcastStatus.Suspend)
-            host?.SuspendFans();
-        else if (status is PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeAutomatic)
-            host?.ResumeFans();
-        return true;
-    }
 
     // Arrêt du service ou de Windows : tout ce que Corral a modifié est restauré
     protected override void OnStop() => host?.Dispose();
@@ -63,15 +52,8 @@ public sealed class ServiceHost : IDisposable
     Task<FleetConfig?>? lateFleet;
     int updating;
     bool disposed;
-
-    // Ventilateurs : null hors du service installé (tests, ou dossier du service non protégé)
-    readonly FanRegulator? fans;
-    readonly string fanUnavailable;
-    readonly ManualResetEventSlim fanStop = new(false);
-    Thread? fanLoop;
-    FanWatchdog? fanWatchdog;
-    (FanChoice, FanRegulatorState, string)? lastFanState;
-    int fanPaused; // 1 de la mise en veille jusqu'au premier tick après la reprise : le surveillant ne compte pas la veille
+    /// <summary>Le dossier du service n'a pas pu être protégé : aucune mise à jour (l'installeur pourrait y être remplacé).</summary>
+    bool unprotected;
 
     string RelaunchFile => Path.Combine(dir, "relaunch.json");
     /// <summary>Présent dès qu'une interface a envoyé sa configuration : avant, celle de l'exe portable peut être reprise.</summary>
@@ -79,22 +61,12 @@ public sealed class ServiceHost : IDisposable
 
     /// <param name="powerApi">Plans d'alimentation (les tests en passent un factice).</param>
     /// <param name="isAdmin">Détermine si un client est administrateur (les tests simulent un compte standard).</param>
-    /// <param name="fanFactory">Régulateur des ventilateurs (reçoit la fonction de notification) ; null = pilotage indisponible.</param>
-    /// <param name="fanUnavailable">Motif donné aux interfaces quand il n'y a pas de régulateur.</param>
-    internal ServiceHost(string dataDirectory, string pipeName, PolicySet policies, bool firstInstance = true, IPowerPlanApi? powerApi = null,
-        Func<WindowsIdentity, bool>? isAdmin = null, Func<Action<string, string>, FanRegulator>? fanFactory = null, string? fanUnavailable = null)
+    public ServiceHost(string dataDirectory, string pipeName, PolicySet policies, bool firstInstance = true, IPowerPlanApi? powerApi = null,
+        Func<WindowsIdentity, bool>? isAdmin = null)
     {
         dir = dataDirectory;
         this.policies = policies;
         Directory.CreateDirectory(dir);
-        this.fanUnavailable = fanUnavailable ?? Tr("indisponible sans le service installé", "unavailable without the installed service");
-        // Avant tout le reste (plan d'alimentation, configuration de parc qui peut attendre 5 s) : après un arrêt brutal,
-        // les ventilateurs sont rendus à la carte (C9) et le choix reste éteint (D6)
-        if (fanFactory != null)
-        {
-            fans = fanFactory((title, message) => server?.Broadcast(new PipeMessage { Type = MessageType.Notify, Text = title, Text2 = message }));
-            fans.Recover();
-        }
         powerApi ??= new PowerCfg();
         var powerStateFile = Path.Combine(dir, "powerplan.restore");
         PowerPlanManager.RecoverFromCrash(powerApi, powerStateFile);
@@ -150,18 +122,14 @@ public sealed class ServiceHost : IDisposable
     public static ServiceHost StartService()
     {
         var dir = DataDirectory;
-        Directory.CreateDirectory(dir);
         bool secured = Secure(dir); // avant le journal : ses fichiers héritent des droits du dossier
         Log.Init(dir);
         Log.EnableEventLog();
         Log.Info(Tr($"Service Corral {Updater.CurrentVersion.ToString(3)} démarré", $"Corral service {Updater.CurrentVersion.ToString(3)} started"));
-        // Dossier non protégé : quelqu'un d'autre que SYSTEM et les administrateurs pourrait réécrire fan.json
-        var host = secured
-            ? new ServiceHost(dir, Protocol.PipeName, Policies.Current, fanFactory: notify => FanComposition.Build(dir, notify))
-            : new ServiceHost(dir, Protocol.PipeName, Policies.Current, fanUnavailable: Tr("droits du dossier du service non vérifiés", "service folder permissions not verified"));
+        var host = new ServiceHost(dir, Protocol.PipeName, Policies.Current) { unprotected = !secured };
         Lang.Set(host.settings.Language);
         host.Start();
-        host.RelaunchInterfaces();
+        host.RelaunchInterfaces("--updated");
         return host;
     }
 
@@ -175,16 +143,6 @@ public sealed class ServiceHost : IDisposable
     {
         server.Start();
         engine.Start();
-        if (fans != null)
-        {
-            fans.Tick(); // premier battement : le démarrage (configuration de parc, jusqu'à 5 s) ne compte pas comme un blocage
-            fanLoop = new Thread(FanLoop) { IsBackground = true, Name = "Corral.Fans" };
-            fanLoop.Start();
-            // Boucle muette 5 s : on rend la main sans l'attendre (ReleaseAsync), jamais pendant la veille
-            fanWatchdog = new FanWatchdog(() => fans.LastBeat, FanWatchdog.Timestamp,
-                () => { if (Volatile.Read(ref fanPaused) == 0) _ = fans.ReleaseAsync(Tr("boucle des ventilateurs bloquée", "fan loop stuck")); },
-                TimeSpan.FromSeconds(5));
-        }
         if (policies.HasFleet)
             fleetTimer = new System.Threading.Timer(_ => RefreshFleet(), null, FleetInterval, FleetInterval);
         lateFleet?.ContinueWith(_ => RefreshFleet(), TaskScheduler.Default); // relit la source une fois la première lecture finie
@@ -208,71 +166,16 @@ public sealed class ServiceHost : IDisposable
         Log.Info(Tr($"Configuration de parc n° {next?.Serial} appliquée", $"Fleet configuration #{next?.Serial} applied"));
     }
 
-    /// <summary>Un tick par seconde ; l'état est rediffusé aux interfaces quand il change.</summary>
-    void FanLoop()
+    /// <summary>
+    /// Seuls SYSTEM et les administrateurs écrivent dans le dossier ; les utilisateurs le lisent (journal).
+    /// Tout compte peut créer un dossier dans ProgramData : s'il a créé celui-ci avant l'installation, il en reste
+    /// propriétaire (donc maître des droits). Ce dossier est alors écarté, jamais réutilisé.
+    /// Renvoie faux si le dossier n'est pas sûr.
+    /// </summary>
+    /// <param name="trusted">Le dossier appartient-il à SYSTEM ou aux administrateurs ? (remplacé par les tests)</param>
+    internal static bool Secure(string dir, Func<string, bool>? trusted = null)
     {
-        while (!fanStop.Wait(1000))
-        {
-            fans!.Tick();
-            Interlocked.CompareExchange(ref fanPaused, 0, 2); // premier tick après la reprise : le surveillant reprend
-            BroadcastFanState();
-        }
-    }
-
-    /// <summary>Mise en veille : rend la main tout de suite (le choix est gardé).</summary>
-    public void SuspendFans()
-    {
-        Volatile.Write(ref fanPaused, 1);
-        fans?.Suspend();
-    }
-
-    public void ResumeFans()
-    {
-        fans?.Resume();
-        Interlocked.CompareExchange(ref fanPaused, 2, 1);
-    }
-
-    PipeMessage FanStateMessage()
-    {
-        if (fans == null)
-            return new PipeMessage { Type = MessageType.FanState, Text = fanUnavailable };
-        var status = fans.Status;
-        return new PipeMessage { Type = MessageType.FanState, Fan = fans.Choice, Flag = status.State == FanRegulatorState.Active, Text = status.Reason };
-    }
-
-    void BroadcastFanState()
-    {
-        var m = FanStateMessage();
-        var key = (m.Fan, fans!.Status.State, m.Text ?? "");
-        if (lastFanState == key)
-            return;
-        lastFanState = key;
-        server.Broadcast(m);
-    }
-
-    /// <summary>Choix de ventilation : administrateurs seulement (même avec AllowStandardUsers), jamais sous verrou ni stratégie.</summary>
-    string? ApplyFan(PipeClient client, PipeMessage m)
-    {
-        if (Refuse(client, m.Type, adminOnly: true))
-            return AdminOnly;
-        if (policies.LockSettings)
-            return Locked;
-        if (policies.DisableFanControl)
-            return Tr("Pilotage des ventilateurs interdit par votre organisation.", "Fan control disabled by your organization.");
-        if (!Enum.IsDefined(m.Fan))
-        {
-            Log.Warn(Tr("Choix de ventilation inconnu : commande refusée", "Unknown fan choice: command refused"));
-            return Tr("Choix de ventilation inconnu.", "Unknown fan choice.");
-        }
-        if (fans == null)
-            return Tr("Pilotage des ventilateurs ", "Fan control ") + fanUnavailable + ".";
-        fans.Apply(m.Fan); // Value, Flag, Text de la demande sont ignorés : le service ne lit que l'énumération (C5)
-        return null;
-    }
-
-    /// <summary>Seuls SYSTEM et les administrateurs écrivent dans le dossier ; les utilisateurs le lisent (journal). Faux si ce n'est pas fait.</summary>
-    static bool Secure(string dir)
-    {
+        trusted ??= OwnedByAdministrators;
         try
         {
             var security = new DirectorySecurity();
@@ -283,6 +186,18 @@ public sealed class ServiceHost : IDisposable
             Allow(WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl);
             Allow(WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.FullControl);
             Allow(WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute);
+            if (Directory.Exists(dir) && !trusted(dir))
+            {
+                var aside = dir + ".ecarte-" + Guid.NewGuid().ToString("N");
+                Directory.Move(dir, aside);
+                Log.Warn(Tr($"Dossier du service créé par un compte non administrateur : écarté dans {aside}", $"Service folder created by a non-administrator account: moved aside to {aside}"));
+            }
+            if (!Directory.Exists(dir))
+            {
+                security.CreateDirectory(dir); // droits posés dès la création : personne n'y glisse de sous-dossier
+                if (!trusted(dir))
+                    throw new UnauthorizedAccessException(Tr("Le dossier du service a été recréé par un autre compte.", "The service folder was recreated by another account."));
+            }
             new DirectoryInfo(dir).SetAccessControl(security);
             return true;
         }
@@ -291,6 +206,14 @@ public sealed class ServiceHost : IDisposable
             Log.Error("Protection du dossier du service", ex);
             return false;
         }
+    }
+
+    static bool OwnedByAdministrators(string dir)
+    {
+        if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint))
+            return false; // lien vers un autre dossier : le propriétaire lu serait celui de la cible
+        var owner = (SecurityIdentifier?)new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+        return owner != null && (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
     }
 
     RegistryKey? OpenUserHive()
@@ -320,14 +243,27 @@ public sealed class ServiceHost : IDisposable
     /// </summary>
     bool Restricted(PipeClient client) => !client.IsAdmin && !policies.AllowStandardUsers;
 
-    /// <summary>Refuse une commande d'un compte standard (journalisé une fois par commande refusée).</summary>
+    /// <summary>Refuse une commande d'un compte standard (journalisé une fois par minute et par commande : il ne doit pas pouvoir noyer le journal).</summary>
     bool Refuse(PipeClient client, string command, bool adminOnly = false)
     {
         if (!(adminOnly ? !client.IsAdmin : Restricted(client)))
             return false;
-        Log.Warn(Tr($"Commande « {command} » refusée : compte standard (session {client.SessionId})",
+        Log.WarnLimited($"{client.Sid}/{command}", Tr($"Commande « {command} » refusée : compte standard (session {client.SessionId})",
             $"Command “{command}” refused: standard account (session {client.SessionId})"));
         return true;
+    }
+
+    /// <summary>
+    /// Exécute une commande, sauf si l'organisation verrouille <paramref name="page"/> ou si le compte n'y a pas droit.
+    /// La ligne de commande (Id non nul) attend la réponse.
+    /// </summary>
+    void Command(PipeClient client, PipeMessage m, string? page, Action run)
+    {
+        var error = page != null && policies.Enforces(page, Current) ? Locked : Refuse(client, m.Type) ? AdminOnly : null;
+        if (error == null)
+            run();
+        if (m.Id != 0)
+            client.Send(new PipeMessage { Type = MessageType.Result, Id = m.Id, Text = error });
     }
 
     /// <summary>Texte pour l'utilisateur quand le fichier des règles était illisible (le service n'a pas de fenêtre pour le dire).</summary>
@@ -345,7 +281,6 @@ public sealed class ServiceHost : IDisposable
             AddToRelaunch(client.SessionId); // interface ouverte pendant la mise à jour : le nouveau service la relancera
         lock (sync)
             client.Send(new PipeMessage { Type = MessageType.Welcome, Updating = Updating, StandardUser = Restricted(client), Settings = settings, Flag = fresh, Text = Updater.CurrentVersion.ToString(3), Log = Log.Recent().TakeLast(200).ToArray() });
-        client.Send(FanStateMessage()); // les comptes standard le reçoivent aussi : lecture seule
         if (store.Unreadable)
             client.Send(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = UnreadableText(replaced: false) });
     }
@@ -380,32 +315,24 @@ public sealed class ServiceHost : IDisposable
                 }
                 break;
             case MessageType.Pause:
-                if (!Refuse(client, m.Type)) // la pause suspendrait aussi les règles posées par un administrateur
-                    engine.SetPaused(m.Flag);
+                // La pause suspendrait aussi les règles posées par un administrateur ou imposées par l'organisation
+                Command(client, m, "Règles", () => engine.SetPaused(m.Flag));
                 break;
             case MessageType.Game:
-                if (!Refuse(client, m.Type))
-                    engine.SetGameMode(m.Flag);
+                Command(client, m, "Mode Jeu", () => engine.SetGameMode(m.Flag));
                 break;
             case MessageType.Cooling:
-                if (Refuse(client, m.Type))
-                    break;
-                if (Enum.IsDefined(m.Cooling))
-                    engine.SetCooling(m.Cooling);
-                else
-                    Log.Warn(Tr("Profil de refroidissement inconnu : commande refusée", "Unknown cooling profile: command refused"));
-                break;
-            case MessageType.Fan:
-                var fanError = ApplyFan(client, m);
-                if (m.Id != 0)
-                    client.Send(new PipeMessage { Type = MessageType.Result, Id = m.Id, Text = fanError });
-                else if (fanError != null)
-                    client.Send(new PipeMessage { Type = MessageType.Notify, Text = "Corral", Text2 = fanError });
+                Command(client, m, "Refroidissement", () =>
+                {
+                    if (Enum.IsDefined(m.Cooling))
+                        engine.SetCooling(m.Cooling);
+                    else
+                        Log.Warn(Tr("Profil de refroidissement inconnu : commande refusée", "Unknown cooling profile: command refused"));
+                });
                 break;
             case MessageType.Clean:
                 // Vide le cache et allège les programmes de toutes les sessions, sans délai entre deux demandes
-                if (!Refuse(client, m.Type))
-                    engine.CleanMemoryNow();
+                Command(client, m, null, engine.CleanMemoryNow);
                 break;
             case MessageType.Priority:
                 client.Send(new PipeMessage
@@ -431,7 +358,7 @@ public sealed class ServiceHost : IDisposable
     /// <summary>Remplace la configuration du moteur (les tests y branchent un espion).</summary>
     internal Action<Settings> PushToEngine { get; set; } = _ => { };
 
-    /// <summary>Configuration en vigueur (tests).</summary>
+    /// <summary>Configuration en vigueur.</summary>
     internal Settings Current { get { lock (sync) return settings; } }
 
     /// <summary>Enregistre (et applique) la configuration reçue ; renvoie un message d'erreur ou null.</summary>
@@ -477,7 +404,9 @@ public sealed class ServiceHost : IDisposable
     async Task UpdateAsync(PipeClient client, long id)
     {
         string? error = null;
-        if (policies.DisableUpdates)
+        if (unprotected)
+            error = Tr("Mise à jour refusée : le dossier du service n'est pas protégé (voir le journal).", "Update refused: the service folder is not protected (see the log).");
+        else if (policies.DisableUpdates)
             error = Tr("Mises à jour désactivées par votre organisation.", "Updates disabled by your organization.");
         else if (Interlocked.Exchange(ref updating, 1) == 1)
             error = Tr("Une mise à jour est déjà en cours.", "An update is already in progress.");
@@ -490,18 +419,15 @@ public sealed class ServiceHost : IDisposable
         {
             var info = await Updater.CheckAsync() ?? throw new InvalidOperationException(Tr("Corral est déjà à jour.", "Corral is already up to date."));
             var folder = Path.Combine(dir, "update");
-            var msi = await Updater.DownloadMsiAsync(info, folder);
-            // Les interfaces vont se fermer : le nouveau service les relancera dans leurs sessions
-            var sessions = server.Clients.Select(c => c.SessionId).Where(s => s > 0).Distinct().ToArray();
-            File.WriteAllText(RelaunchFile, JsonSerializer.Serialize(sessions));
-            client.Send(new PipeMessage { Type = MessageType.Result, Id = id });
-            server.Broadcast(new PipeMessage { Type = MessageType.Updating });
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true); // recréé avec les droits du dossier du service, quels que soient ceux d'avant
+            using var limit = new CancellationTokenSource(DownloadTimeout); // un réseau figé bloquerait toute mise à jour suivante
+            string msi;
+            try { msi = await Updater.DownloadMsiAsync(info, folder, limit.Token); }
+            catch (OperationCanceledException) { throw new System.TimeoutException(Tr("Téléchargement trop long, abandonné.", "Download took too long, cancelled.")); }
             Log.Info(Tr($"Installation de la version {info.Version.ToString(3)}", $"Installing version {info.Version.ToString(3)}"), LogCategory.Update);
-            await Task.Delay(2000); // laisse les interfaces se fermer (fichier en cours d'utilisation sinon)
-            Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{msi}\" /qn /norestart /l*v \"{Path.Combine(folder, "install.log")}\"")
-            {
-                UseShellExecute = false,
-            });
+            client.Send(new PipeMessage { Type = MessageType.Result, Id = id });
+            await InstallAsync(msi);
         }
         catch (Exception ex)
         {
@@ -510,6 +436,46 @@ public sealed class ServiceHost : IDisposable
             Interlocked.Exchange(ref updating, 0);
         }
     }
+
+    static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Ferme les interfaces puis lance l'installeur. S'il réussit, il arrête ce service et le nouveau relance les interfaces.
+    /// S'il se termine alors que ce service tourne encore (autre installation en cours…), rien n'a été remplacé :
+    /// les interfaces sont relancées ici.
+    /// </summary>
+    internal async Task InstallAsync(string msi)
+    {
+        var sessions = server.Clients.Select(c => c.SessionId).Where(s => s > 0).Distinct().ToArray();
+        File.WriteAllText(RelaunchFile, JsonSerializer.Serialize(sessions));
+        server.Broadcast(new PipeMessage { Type = MessageType.Updating });
+        await Task.Delay(2000); // laisse les interfaces se fermer (fichier en cours d'utilisation sinon)
+        try
+        {
+            var code = await RunInstaller(msi);
+            Log.Warn(Tr($"L'installeur s'est terminé sans remplacer le service (code {code})", $"The installer ended without replacing the service (code {code})"), LogCategory.Update);
+        }
+        catch (Exception ex) { Log.Error("Lancement de l'installeur", ex); }
+        lock (sync)
+            if (disposed)
+                return;
+        Updating = false;
+        RelaunchInterfaces("--minimized");
+    }
+
+    /// <summary>Lance l'installeur et renvoie son code de sortie (remplacé par les tests).</summary>
+    internal Func<string, Task<int>> RunInstaller { get; set; } = async msi =>
+    {
+        using var p = Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{msi}\" /qn /norestart /l*v \"{Path.Combine(Path.GetDirectoryName(msi)!, "install.log")}\"")
+        {
+            UseShellExecute = false,
+        })!;
+        await p.WaitForExitAsync();
+        return p.ExitCode;
+    };
+
+    /// <summary>Lance l'interface dans une session, avec un argument (remplacé par les tests).</summary>
+    internal Action<string, int> LaunchInterface { get; set; } = (args, session) => SessionLauncher.Launch(Environment.ProcessPath!, args, session);
 
     void AddToRelaunch(int session)
     {
@@ -525,8 +491,8 @@ public sealed class ServiceHost : IDisposable
         }
     }
 
-    /// <summary>Après une mise à jour : relance l'interface dans les sessions où elle tournait.</summary>
-    void RelaunchInterfaces()
+    /// <summary>Après une mise à jour, réussie ou non : relance l'interface dans les sessions où elle tournait.</summary>
+    void RelaunchInterfaces(string args)
     {
         try
         {
@@ -539,7 +505,7 @@ public sealed class ServiceHost : IDisposable
                 return;
             foreach (var session in sessions)
             {
-                try { SessionLauncher.Launch(Environment.ProcessPath!, "--updated", session); }
+                try { LaunchInterface(args, session); }
                 catch (Exception ex) { Log.Warn(Tr($"Relance de l'interface (session {session}) : {ex.Message}", $"Interface relaunch (session {session}): {ex.Message}")); }
             }
         }
@@ -557,22 +523,11 @@ public sealed class ServiceHost : IDisposable
                 return;
             disposed = true;
         }
-        try
-        {
-            // Ventilateurs d'abord : rendus à la carte avant tout le reste (arrêt, mise à jour, arrêt de Windows)
-            fanStop.Set();
-            fanWatchdog?.Dispose();
-            fans?.Dispose();
-            fanLoop?.Join(TimeSpan.FromSeconds(5));
-        }
-        finally
-        {
-            Log.Written -= OnLog;
-            fleetTimer?.Dispose();
-            server.Dispose();
-            engine.Stop();
-            gpu.Dispose();
-            Log.Info(Tr("Service Corral arrêté", "Corral service stopped"));
-        }
+        Log.Written -= OnLog;
+        fleetTimer?.Dispose();
+        server.Dispose();
+        engine.Stop();
+        gpu.Dispose();
+        Log.Info(Tr("Service Corral arrêté", "Corral service stopped"));
     }
 }

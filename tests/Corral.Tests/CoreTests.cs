@@ -261,9 +261,12 @@ public class PowerPlanTests
     {
         public Guid Active;
         public readonly List<Guid> Calls = new();
+        public bool Fails;
         public Guid? GetActive() => Active;
         public bool SetActive(Guid plan)
         {
+            if (Fails)
+                return false;
             Calls.Add(plan);
             Active = plan;
             return true;
@@ -308,6 +311,48 @@ public class PowerPlanTests
         Assert.Equal(Balanced, api.Active);
         m.OnExit(a);                  // sans effet
         Assert.Equal(new[] { High, Saver, High, Balanced }, api.Calls);
+    }
+
+    [Fact]
+    public void FailedRestoreKeepsTheOriginalPlanAndRetries()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "corral_plan_" + Guid.NewGuid().ToString("N"));
+        var api = new FakePower { Active = Balanced };
+        var m = new PowerPlanManager(api, file) { RetryDelay = TimeSpan.Zero };
+        var game = new ProcKey(1, "a", 1);
+        m.OnStart(game, High);
+        api.Fails = true;
+        m.OnExit(game);
+        Assert.True(File.Exists(file));
+
+        // Arrêt, puis redémarrage alors que Windows refuse encore
+        PowerPlanManager.RecoverFromCrash(api, file);
+        Assert.True(File.Exists(file));
+        var next = new PowerPlanManager(api, file); // délai normal : pas de nouvel essai tout de suite
+        api.Fails = false;
+        next.Settle();
+        Assert.Equal(High, api.Active);
+        Assert.Equal(Balanced, next.Original); // et une partie lancée entre-temps ne le remplacerait pas
+
+        m.Settle();
+        Assert.Equal(Balanced, api.Active);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void PlanChosenByTheUserAfterAFailedRestoreIsKept()
+    {
+        var api = new FakePower { Active = Balanced };
+        var m = new PowerPlanManager(api, null) { RetryDelay = TimeSpan.Zero };
+        var game = new ProcKey(1, "a", 1);
+        m.OnStart(game, High);
+        api.Fails = true;
+        m.OnExit(game);
+        api.Fails = false;
+        api.Active = Saver;
+        m.Settle();
+        Assert.Equal(Saver, api.Active);
+        Assert.Null(m.Original);
     }
 
     [Fact]

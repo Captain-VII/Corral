@@ -106,9 +106,8 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
     /// <summary>Le service va installer une mise à jour : l'interface doit se fermer.</summary>
     public event Action? ServiceUpdating;
     public event Action<bool>? ConnectionChanged;
-    /// <summary>Configuration modifiée par un autre client (ligne de commande).</summary>
+    /// <summary>Configuration modifiée par un autre client (ligne de commande, interface d'une autre session) ou pendant une coupure.</summary>
     public event Action<Settings>? SettingsChanged;
-    public event Action<FanView>? FanStateChanged;
 
     public string? KeepAwakeReason => keepAwake;
     public bool GameModeManual => gameManual;
@@ -194,17 +193,19 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
                 return;
             Connected = false;
             ConnectionChanged?.Invoke(false);
-            FanStateChanged?.Invoke(FanView.Unknown); // jamais « actif » sur la foi d'un ancien message
             foreach (var id in pending.Keys)
                 if (pending.TryRemove(id, out var tcs))
                     tcs.TrySetResult(NoResponse);
             // Le service redémarre (mise à jour, arrêt manuel…) : on attend son retour
-            while (!cts.IsCancellationRequested && TryOpen() == null)
+            PipeMessage? welcome = null;
+            while (!cts.IsCancellationRequested && (welcome = TryOpen()) == null)
             {
                 try { await Task.Delay(2000, cts.Token); }
                 catch (OperationCanceledException) { return; }
             }
             ConnectionChanged?.Invoke(true);
+            if (welcome?.Settings != null) // réglages changés pendant la coupure
+                SettingsChanged?.Invoke(welcome.Settings);
         }
     }
 
@@ -239,9 +240,6 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
                 break;
             case MessageType.Settings when m.Settings != null:
                 SettingsChanged?.Invoke(m.Settings);
-                break;
-            case MessageType.FanState:
-                FanStateChanged?.Invoke(new FanView(true, Enum.IsDefined(m.Fan) ? m.Fan : FanChoice.Off, m.Flag, m.Text ?? ""));
                 break;
         }
     }
@@ -318,6 +316,10 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
     public Task<string?> ApplyAsync(Settings settings) =>
         Request(new PipeMessage { Type = MessageType.Apply, Settings = settings }, TimeSpan.FromSeconds(10));
 
+    /// <summary>Envoie une commande et attend la réponse du service ; renvoie un message d'erreur ou null.</summary>
+    public Task<string?> CommandAsync(string type, bool flag = false) =>
+        Request(new PipeMessage { Type = type, Flag = flag }, TimeSpan.FromSeconds(10));
+
     public void SetPaused(bool value) => Send(new PipeMessage { Type = MessageType.Pause, Flag = value });
 
     public void SetGameMode(bool enabled)
@@ -333,9 +335,6 @@ public sealed class RemoteEngine : IEngine, ISettingsStore, IDisposable
             .GetAwaiter().GetResult();
 
     public void CleanMemoryNow() => Send(new PipeMessage { Type = MessageType.Clean });
-
-    /// <summary>N'envoie que l'énumération : le service décide de tout le reste (C5).</summary>
-    public void SetFan(FanChoice choice) => Send(new PipeMessage { Type = MessageType.Fan, Fan = choice });
 
     /// <summary>Demande au service d'installer la dernière version ; renvoie un message d'erreur ou null.</summary>
     public Task<string?> InstallUpdateAsync() =>

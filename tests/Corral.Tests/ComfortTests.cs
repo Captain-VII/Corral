@@ -16,6 +16,23 @@ public class ComfortTests
     }
 
     [Fact]
+    public void EditedRuleIsFoundOnlyInItsOwnProfile()
+    {
+        var s = new Settings { Rules = { new Rule { Pattern = "a" }, new Rule { Pattern = "b" } } };
+        Profiles.Ensure(s, "Principal");
+        var rule = s.Rules[1];
+        var profile = s.ActiveProfile;
+        s.Rules.RemoveAt(0);
+        Assert.Equal(0, Profiles.IndexOf(s, profile, rule)); // la place a changé
+        s.Rules = Profiles.CloneRules(s.Rules);
+        Assert.Equal(0, Profiles.IndexOf(s, profile, rule)); // règles rechargées à l'identique
+
+        Profiles.Create(s, "Copie", copyCurrent: true);
+        Profiles.Switch(s, "Copie");
+        Assert.Equal(-1, Profiles.IndexOf(s, profile, rule)); // même contenu, autre profil : on n'écrase rien
+    }
+
+    [Fact]
     public void ProfilesSwapRuleSets()
     {
         var s = WithRules("jeu.exe", "obs.exe");

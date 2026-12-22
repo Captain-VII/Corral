@@ -22,8 +22,11 @@ Le dossier `%ProgramData%\Corral\` n'est modifiable que par SYSTEM et les admini
 
 ## Ce que peut faire un utilisateur
 
-Sans stratégie, tout utilisateur connecté peut modifier les règles, comme avec la version portable sur un PC personnel.
-Sur un poste partagé ou un serveur, activez **Verrouiller les réglages** ou une [configuration de parc](parc.md).
+Par défaut, seuls les administrateurs du PC (y compris sans élévation UAC) modifient les réglages, mettent en pause ou activent le Mode Jeu. Les comptes standard consultent en lecture seule.
+
+- La stratégie [**Autoriser les comptes standard**](strategies.md) leur rend ces droits. À réserver aux postes dont tous les utilisateurs sont de confiance : le service agit avec les droits du système.
+- **Verrouiller les réglages** étend la lecture seule aux administrateurs, pause, Mode Jeu et refroidissement compris. Une [configuration de parc](parc.md) le fait pour les sections qu'elle impose.
+- Les mises à jour restent réservées aux administrateurs dans tous les cas.
 
 ## Signaler une faille
 

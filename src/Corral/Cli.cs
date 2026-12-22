@@ -73,17 +73,15 @@ public static class Cli
             using var remote = RemoteEngine.Connect(TimeSpan.FromSeconds(10), pipeName, requireService, mirrorLog: false)
                 ?? throw new CliException(Tr("Le service Corral ne répond pas.", "The Corral service is not responding."), NoService);
             remote.Listen();
-            if (remote.StandardUser && command is "pause" or "resume" or "game" or "clean") // le service les ignorerait sans réponse
-                throw new CliException(Tr("Réservé aux administrateurs de ce PC.", "Restricted to administrators of this PC."));
             return command switch
             {
                 "status" => Status(remote, output, json),
                 "processes" => Processes(remote, output, json),
                 "rules" => Rules(remote, rest, output, json),
-                "pause" => Simple(() => remote.SetPaused(true), output, Tr("Corral en pause.", "Corral paused.")),
-                "resume" => Simple(() => remote.SetPaused(false), output, Tr("Corral a repris.", "Corral resumed.")),
+                "pause" => Simple(remote.CommandAsync(MessageType.Pause, true), output, Tr("Corral en pause.", "Corral paused.")),
+                "resume" => Simple(remote.CommandAsync(MessageType.Pause, false), output, Tr("Corral a repris.", "Corral resumed.")),
                 "game" => Game(remote, rest, output),
-                "clean" => Simple(remote.CleanMemoryNow, output, Tr("Nettoyage de la mémoire demandé.", "Memory cleanup requested.")),
+                "clean" => Simple(remote.CommandAsync(MessageType.Clean), output, Tr("Nettoyage de la mémoire demandé.", "Memory cleanup requested.")),
                 "priority" => Priority(remote, rest, output),
                 _ => throw new CliException(Tr($"Commande inconnue : {command}", $"Unknown command: {command}"), Usage),
             };
@@ -156,9 +154,10 @@ public static class Cli
 
         """);
 
-    static int Simple(Action action, TextWriter output, string done)
+    static int Simple(Task<string?> command, TextWriter output, string done)
     {
-        action();
+        if (command.GetAwaiter().GetResult() is { } failure)
+            throw new CliException(failure);
         output.WriteLine(done);
         return Ok;
     }
@@ -401,9 +400,7 @@ public static class Cli
             "off" => false,
             _ => throw new CliException(Tr("Utilisation : game on|off", "Usage: game on|off"), Usage),
         };
-        remote.SetGameMode(on);
-        output.WriteLine(on ? Tr("Mode Jeu activé.", "Game Mode enabled.") : Tr("Mode Jeu désactivé.", "Game Mode disabled."));
-        return Ok;
+        return Simple(remote.CommandAsync(MessageType.Game, on), output, on ? Tr("Mode Jeu activé.", "Game Mode enabled.") : Tr("Mode Jeu désactivé.", "Game Mode disabled."));
     }
 
     static int Priority(RemoteEngine remote, string[] args, TextWriter output)

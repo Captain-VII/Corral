@@ -69,8 +69,11 @@ public sealed class Engine : IEngine, IDisposable
     readonly Dictionary<ProcKey, Tracked> tracked = new();
     /// <summary>Processus placés dans un job limité (règle CPU / mémoire), avec le handle du job pour lever les limites.</summary>
     readonly Dictionary<ProcKey, IntPtr> jobLimited = new();
-    /// <summary>Processus protégés (anti-triche, PPL) qui ont refusé l'accès : plus aucune tentative ni avertissement.</summary>
-    readonly HashSet<ProcKey> denied = new();
+    /// <summary>
+    /// Actions refusées par un processus (anti-triche, PPL) : plus aucune tentative ni avertissement. Retenues une par une :
+    /// un refus sur une limite ne doit pas empêcher de restaurer la priorité.
+    /// </summary>
+    readonly HashSet<(ProcKey Key, string What)> denied = new();
     /// <summary>Processus dont l'heure de démarrage est inaccessible (voir <see cref="KeyOf"/>), oubliés à leur fermeture.</summary>
     readonly HashSet<(int Pid, string Name)> startTimeDenied = new();
     readonly List<string> pendingActed = new();
@@ -417,9 +420,9 @@ public sealed class Engine : IEngine, IDisposable
                 power.OnExit(gone);
                 tracked.Remove(gone);
                 if (jobLimited.Remove(gone, out var job))
-                    JobLimiter.Close(job);
-                denied.Remove(gone);
+                    ReleaseJob(gone, job);
             }
+            denied.RemoveWhere(d => !live.ContainsKey(d.Key));
             foreach (var gone in autoGameForeground.Keys.Where(k => !live.ContainsKey(k)).ToList())
                 autoGameForeground.Remove(gone);
             startTimeDenied.RemoveWhere(d => !live.ContainsKey(new ProcKey(d.Pid, d.Name, 0)));
@@ -552,7 +555,9 @@ public sealed class Engine : IEngine, IDisposable
                 case AlertAction.Lower:
                     if (SetPriority(key, p, ProcessPriorityClass.Idle, Tr("surveillance : abaissement", "monitoring: lowering")) is { } before)
                     {
-                        t.OrigPriority ??= before;
+                        // Déjà abaissé par ProBalance ou boosté : la vraie priorité d'origine est la leur, et ils ne doivent plus y toucher
+                        t.OrigPriority ??= t.ProBalanceOrig ?? t.BoostOrig ?? before;
+                        (t.ProBalanceOrig, t.BoostOrig, t.ByFairness) = (null, null, false);
                         Notify(key, Tr($"« {key.Name} » utilise {reason} {duration} : sa priorité a été baissée.", $"“{key.Name}” has been using {reason} {duration}: its priority was lowered."));
                     }
                     break;
@@ -1063,14 +1068,7 @@ public sealed class Engine : IEngine, IDisposable
         // Les limites CPU / mémoire aussi : sans cela un programme restait bridé après la suppression de sa règle,
         // la pause ou l'arrêt du service, jusqu'à sa fermeture
         foreach (var (key, job) in jobLimited)
-        {
-            try { JobLimiter.Lift(job); }
-            catch (Exception ex)
-            {
-                Log.Warn(Tr($"{key.Name} ({key.Pid}) : échec levée des limites : {Log.Reason(ex)}", $"{key.Name} ({key.Pid}): lifting limits failed: {Log.Reason(ex)}"));
-            }
-            finally { JobLimiter.Close(job); }
-        }
+            ReleaseJob(key, job);
         jobLimited.Clear();
         if (keepPowerPlan)
             power.Release();
@@ -1081,6 +1079,17 @@ public sealed class Engine : IEngine, IDisposable
         idleActive = false;
         proBalance.Reset();
         fairness.Reset();
+    }
+
+    /// <summary>Lève les limites avant de fermer le job : un programme resté dedans serait bridé jusqu'à sa fermeture.</summary>
+    static void ReleaseJob(ProcKey key, IntPtr job)
+    {
+        try { JobLimiter.Lift(job); }
+        catch (Exception ex)
+        {
+            Log.Warn(Tr($"{key.Name} ({key.Pid}) : échec levée des limites : {Log.Reason(ex)}", $"{key.Name} ({key.Pid}): lifting limits failed: {Log.Reason(ex)}"));
+        }
+        finally { JobLimiter.Close(job); }
     }
 
     double SampleCpu(Process p, Tracked t, double elapsedMs)
@@ -1187,7 +1196,7 @@ public sealed class Engine : IEngine, IDisposable
 
     internal bool TryDo(ProcKey key, string what, Action action)
     {
-        if (denied.Contains(key))
+        if (denied.Contains((key, what)))
             return false;
         try
         {
@@ -1200,8 +1209,8 @@ public sealed class Engine : IEngine, IDisposable
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 5)
         {
-            denied.Add(key);
-            Log.Warn(Tr($"{key.Name} ({key.Pid}) : échec {what} : {Log.Reason(ex)} Processus protégé, ignoré jusqu'à sa fermeture.", $"{key.Name} ({key.Pid}): {what} failed: {Log.Reason(ex)} Protected process, ignored until it exits."));
+            denied.Add((key, what));
+            Log.Warn(Tr($"{key.Name} ({key.Pid}) : échec {what} : {Log.Reason(ex)} Processus protégé, plus de nouvel essai jusqu'à sa fermeture.", $"{key.Name} ({key.Pid}): {what} failed: {Log.Reason(ex)} Protected process, not retried until it exits."));
             return false;
         }
         catch (Exception ex)

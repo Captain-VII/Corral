@@ -215,6 +215,55 @@ public class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OrganizationLockAlsoCoversPauseGameModeAndCooling()
+    {
+        WriteQuietConfig();
+        var plan = Guid.Parse("381b4222-f694-41f0-9685-ff5bb260df2e");
+        var power = new FakeCoolingPower { Active = plan };
+        using var host = new ServiceHost(dir, pipe, new PolicySet(LockSettings: true), powerApi: power, isAdmin: _ => true);
+        host.Start();
+        Assert.Equal(Corral.Cli.Failed, Cli("pause").Code);
+        Assert.Equal(Corral.Cli.Failed, Cli("game", "on").Code);
+        Assert.Contains("\"Paused\": false", Cli("status", "--json").Out);
+        using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        remote.Start();
+        remote.SetCooling(CoolingProfile.Quiet);
+        Assert.NotNull(await remote.CommandAsync(MessageType.Game, true)); // barrière : même pipe, dans l'ordre
+        Assert.Equal(plan, power.Active);
+    }
+
+    [Fact]
+    public void CommandsAreConfirmedWithoutLock()
+    {
+        WriteQuietConfig();
+        using var host = StartHost();
+        Assert.Equal(Corral.Cli.Ok, Cli("pause").Code);
+        Assert.Equal(Corral.Cli.Ok, Cli("resume").Code);
+        Assert.Equal(Corral.Cli.Ok, Cli("game", "off").Code);
+    }
+
+    [Fact]
+    public void ServiceStartsWhilePipeNameIsTakenThenTakesItBack()
+    {
+        WriteQuietConfig();
+        ServiceHost host;
+        using (new System.IO.Pipes.NamedPipeServerStream(pipe, System.IO.Pipes.PipeDirection.InOut, 1))
+            host = StartHost(); // ne lève pas : les règles s'appliquent même sans interface
+        using (host)
+        using (var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false))
+            Assert.NotNull(remote);
+    }
+
+    [Fact]
+    public void RepeatedWarningIsLoggedOnce()
+    {
+        var key = Guid.NewGuid().ToString("N");
+        for (int i = 0; i < 5; i++)
+            Log.WarnLimited(key, "refus " + key);
+        Assert.Single(Log.Recent(), e => e.Message == "refus " + key);
+    }
+
+    [Fact]
     public void StandardAccountIsReadOnly()
     {
         WriteQuietConfig();
@@ -540,12 +589,55 @@ public class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FailedInstallerReopensTheInterfaces()
+    {
+        WriteQuietConfig();
+        using var host = StartHost();
+        var launched = new List<(string Args, int Session)>();
+        host.LaunchInterface = (args, session) => launched.Add((args, session));
+        host.RunInstaller = _ => Task.FromResult(1618); // une autre installation est en cours
+        using var remote = RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!;
+        host.Updating = true;
+
+        await host.InstallAsync("Corral-update.msi");
+
+        Assert.False(host.Updating);
+        Assert.Equal(("--minimized", Process.GetCurrentProcess().SessionId), Assert.Single(launched));
+        Assert.False(File.Exists(Path.Combine(dir, "relaunch.json")));
+    }
+
+    [Fact]
+    public void FolderCreatedByAnotherAccountIsSetAside()
+    {
+        var data = Path.Combine(dir, "Corral");
+        Directory.CreateDirectory(Path.Combine(data, "update")); // préparé avant l'installation
+        int checks = 0;
+        Assert.True(ServiceHost.Secure(data, _ => ++checks > 1)); // l'ancien n'est pas sûr, le nouveau l'est
+        Assert.True(Directory.Exists(data));
+        Assert.False(Directory.Exists(Path.Combine(data, "update")));
+        Assert.Single(Directory.GetDirectories(dir, "Corral.ecarte-*"));
+        Assert.True(new DirectoryInfo(data).GetAccessControl().AreAccessRulesProtected);
+
+        Assert.False(ServiceHost.Secure(Path.Combine(dir, "Autre"), _ => false)); // recréé par un autre compte : pas de mise à jour
+    }
+
+    [Fact]
     public void PipeNameCannotBeSquatted()
     {
+        WriteQuietConfig();
+        var other = Path.Combine(dir, "autre");
+        Directory.CreateDirectory(other);
+        File.Copy(Path.Combine(dir, "config.json"), Path.Combine(other, "config.json"));
+        var s = new RuleStore(Path.Combine(dir, "config.json")).Load();
+        s.Rules.Add(new Rule { Pattern = "vrai-service.exe" });
+        new RuleStore(Path.Combine(dir, "config.json")).Save(s);
         using var host = StartHost();
-        var intruder = new ServiceHost(Path.Combine(dir, "autre"), pipe, new PolicySet(), powerApi: new NoPower());
-        Assert.ThrowsAny<SystemException>(() => intruder.Start()); // IOException, ou accès refusé sans droits administrateur
-        intruder.Dispose();
+        using var intruder = new ServiceHost(other, pipe, new PolicySet(), powerApi: new NoPower());
+        intruder.Start();
+        Thread.Sleep(1500); // il a réessayé au moins une fois
+        var remotes = Enumerable.Range(0, 4).Select(_ => RemoteEngine.Connect(Timeout, pipe, requireService: false, mirrorLog: false)!).ToList();
+        Assert.All(remotes, r => Assert.Single(r.InitialSettings.Rules)); // aucun client n'arrive chez lui
+        remotes.ForEach(r => r.Dispose());
     }
 
     [Fact]
@@ -585,7 +677,7 @@ public class PolicyTests
         var admx = System.Xml.Linq.XDocument.Load(Path.Combine(folder, "Corral.admx"));
         var valueNames = admx.Descendants().Select(e => (string?)e.Attribute("valueName")).Where(v => v != null).ToHashSet();
         // Chaque valeur lue par Policies.Read a sa stratégie
-        foreach (var name in new[] { "LockSettings", "DisableUpdates", "ProBalance", "RulesFile", "DisableProcessTermination", "DisableStartupManager", "ConfigFile", "ConfigPublicKey", "AllowStandardUsers", "DisableFanControl" })
+        foreach (var name in new[] { "LockSettings", "DisableUpdates", "ProBalance", "RulesFile", "DisableProcessTermination", "DisableStartupManager", "ConfigFile", "ConfigPublicKey", "AllowStandardUsers" })
             Assert.Contains(name, valueNames);
         Assert.All(admx.Descendants().Select(e => (string?)e.Attribute("key")).Where(k => k != null), k => Assert.Equal(Policies.KeyPath, k));
 

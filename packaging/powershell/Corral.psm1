@@ -80,8 +80,10 @@ function Disable-CorralRule {
 }
 
 function Export-CorralRule {
+    [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)] [string] $Path)
-    Invoke-Corral rules export ([System.IO.Path]::GetFullPath((Join-Path (Get-Location) $Path))) | Write-Verbose
+    # Chemin relatif ou absolu ; le fichier peut ne pas encore exister (Resolve-Path échouerait)
+    Invoke-Corral rules export ($PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)) | Write-Verbose
 }
 
 function Import-CorralRule {

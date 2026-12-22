@@ -70,6 +70,21 @@ public static class Profiles
         return true;
     }
 
+    /// <summary>
+    /// Place actuelle d'une règle ouverte dans une boîte de dialogue, ou -1 si le profil a changé ou si elle a disparu.
+    /// Des règles rechargées (ligne de commande) sont de nouveaux objets : on cherche alors la même règle par son contenu.
+    /// </summary>
+    public static int IndexOf(Settings s, string profile, Rule rule)
+    {
+        if (s.ActiveProfile != profile)
+            return -1;
+        int i = s.Rules.IndexOf(rule);
+        if (i >= 0)
+            return i;
+        var json = JsonSerializer.Serialize(rule, RuleStore.Options);
+        return s.Rules.FindIndex(r => JsonSerializer.Serialize(r, RuleStore.Options) == json);
+    }
+
     public static List<Rule> CloneRules(List<Rule> rules) =>
         JsonSerializer.Deserialize<List<Rule>>(JsonSerializer.Serialize(rules, RuleStore.Options), RuleStore.Options) ?? new();
 }

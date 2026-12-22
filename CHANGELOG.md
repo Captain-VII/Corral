@@ -1,5 +1,22 @@
 # Journal des modifications
 
+## 3.10.0
+
+- **Corral ne règle plus les ventilateurs.** Le pilotage de la carte graphique ajouté en 3.9.0 est retiré, avec sa stratégie de groupe `DisableFanControl` (la valeur de registre est ignorée). La carte gère seule ses ventilateurs. La page Refroidissement garde les profils d'alimentation, et les courbes de température et de vitesse en lecture seule.
+- **Sécurité : dossier du service.** Si un compte standard a créé `C:\ProgramData\Corral` avant l'installation, le service l'écarte et en crée un protégé. Sans dossier protégé, il refuse les mises à jour.
+- **Une mise à jour qui échoue ne bloque plus l'interface.** Elle est relancée, le code de l'installeur est noté dans le journal, et un téléchargement figé est abandonné après 15 minutes.
+- **CPU max et RAM max ne visent que le programme de la règle.** Un jeu lancé par un lanceur limité n'est plus bridé. Pour un programme à plusieurs processus, chacun a son propre plafond.
+- **Le plan d'alimentation d'origine n'est plus oublié** si Windows refuse de le rétablir : Corral réessaie chaque minute, puis au démarrage suivant.
+- **Restauration plus sûre.** Un accès refusé sur un réglage n'empêche plus de restaurer les autres, et l'alerte « abaisser la priorité » retient la vraie priorité d'origine.
+- **Modifier une règle n'écrase plus celle d'un autre profil** si le profil change pendant l'édition.
+- **Le verrou des réglages vaut aussi pour la pause, le Mode Jeu et le refroidissement**, en ligne de commande comme dans l'interface. L'interface n'annonce plus une pause, une règle ou un profil que le service refuse.
+- **Deux sessions Windows ouvertes ne s'écrasent plus.** Chaque interface reprend aussitôt les réglages changés dans l'autre.
+- **Votre choix de carte graphique est rendu.** Quand une règle disparaît, Corral remet la préférence que vous aviez dans Windows au lieu de l'effacer.
+- **Désinstallation : votre plan d'alimentation est rétabli** si un profil de refroidissement est actif, et les plans Corral sont supprimés.
+- **Sécurité : compte standard malveillant.** Il ne peut plus noyer le journal, ni empêcher le service de démarrer en occupant son canal de communication.
+- **`Export-CorralRule` accepte un chemin complet** comme `C:\temp\regles.json`.
+- **Fenêtre réduite : l'affichage n'est plus rafraîchi** pour rien.
+
 ## 3.9.0
 
 - **Vous réglez la vitesse des ventilateurs de la carte graphique.** Avec une carte NVIDIA, la page Refroidissement propose cinq choix : Automatique, Silencieux, Équilibré, Performance et Plein régime. Hors Automatique, la vitesse suit la température, jamais sous 20 % ni sous le minimum de la carte, et passe à 100 % dès 83 °C. Le réglage demande le service Corral (installation MSI) et un compte administrateur.

@@ -4,7 +4,7 @@
     Non : il examine les processus une fois par seconde (réglable), ce qui prend une fraction de pour cent du processeur.
 
 ??? question "Que se passe-t-il si je ferme ou désinstalle Corral ?"
-    Les priorités, cœurs, plans d'alimentation et autres réglages modifiés sont restaurés. Si Corral s'arrête brutalement, le plan d'alimentation d'origine est rétabli au lancement suivant ; les priorités reviennent d'elles-mêmes au redémarrage du programme concerné.
+    Les priorités, cœurs, plans d'alimentation et autres réglages modifiés sont restaurés. Si Corral s'arrête brutalement, le plan d'alimentation d'origine est rétabli au lancement suivant ; les priorités reviennent d'elles-mêmes au redémarrage du programme concerné. La désinstallation rend aussi votre plan d'alimentation si un profil de refroidissement est actif. Une carte graphique choisie par une règle reste réglée dans Windows : supprimez la règle avant de désinstaller pour retrouver votre choix.
 
 ??? question "Pourquoi Windows affiche-t-il une alerte SmartScreen ?"
     Corral n'est pas encore signé par un certificat de signature de code (payant). Voir [Installation](installation.md#alerte-smartscreen) pour vérifier l'origine du fichier.

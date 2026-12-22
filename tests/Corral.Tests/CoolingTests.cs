@@ -34,6 +34,8 @@ internal sealed class FakeCoolingPower : IPowerPlanApi
         Values.Add((plan, setting, value));
         return true;
     }
+
+    public bool Delete(Guid plan) => plan != Active && Known.Remove(plan);
 }
 
 public class CoolingTests
@@ -117,6 +119,25 @@ public class CoolingTests
         Assert.Equal(CoolingProfile.Balanced, CoolingPlans.ProfileOf(PlanOf(CoolingProfile.Balanced)));
         Assert.Equal(CoolingProfile.None, CoolingPlans.ProfileOf(Balanced));
         Assert.Equal(CoolingProfile.None, CoolingPlans.ProfileOf(null));
+    }
+
+    [Fact]
+    public void UninstallGivesThePlanBackAndRemovesCorralPlans()
+    {
+        var api = new FakeCoolingPower { Active = High };
+        api.Known.AddRange(new[] { High, Balanced });
+        Guid? original = null;
+        var engine = NewEngine(api);
+        engine.CoolingOriginalChanged += o => original = o;
+        engine.SetCooling(CoolingProfile.Performance);
+        engine.SetCooling(CoolingProfile.Quiet);
+
+        CoolingPlans.Remove(api, original);
+        Assert.Equal(High, api.Active);
+        Assert.Equal(new[] { High, Balanced }, api.Known);
+
+        CoolingPlans.Remove(api, Balanced); // aucun plan Corral actif : on ne touche pas au choix de l'utilisateur
+        Assert.Equal(High, api.Active);
     }
 
     [Fact]

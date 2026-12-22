@@ -123,7 +123,7 @@ public enum GpuPreference { Default = 0, PowerSaving = 1, HighPerformance = 2 }
 /// <summary>
 /// Carte graphique préférée par programme, comme dans Paramètres > Affichage > Graphiques
 /// (HKCU\Software\Microsoft\DirectX\UserGpuPreferences, une valeur par chemin d'exe).
-/// Corral note les chemins qu'il a réglés pour pouvoir les retirer si la règle disparaît.
+/// Corral note les chemins qu'il a réglés et la valeur d'avant, pour la remettre si la règle disparaît.
 /// Prend effet au prochain lancement du programme.
 /// </summary>
 public sealed class GpuPreferences
@@ -131,7 +131,11 @@ public sealed class GpuPreferences
     const string KeyPath = @"Software\Microsoft\DirectX\UserGpuPreferences";
     readonly string? managedFile;
     readonly string keyPath;
-    readonly HashSet<string> managed;
+    /// <summary>
+    /// Chemin réglé par Corral et valeur de registre d'avant (null : aucune).
+    /// shortcut: une seule valeur d'avant par programme, celle du premier compte ; à noter par compte si deux comptes règlent le même programme.
+    /// </summary>
+    readonly Dictionary<string, string?> managed;
 
     /// <param name="keyPath">Clé de registre (les tests utilisent une clé à part).</param>
     public GpuPreferences(string? managedFile, string keyPath = KeyPath)
@@ -141,7 +145,7 @@ public sealed class GpuPreferences
         managed = LoadManaged();
     }
 
-    public IReadOnlyCollection<string> Managed => managed;
+    public IReadOnlyCollection<string> Managed => managed.Keys;
 
     /// <summary>
     /// Ruche de l'utilisateur visé. Par défaut HKCU ; le service (compte SYSTEM) vise celle de l'utilisateur connecté,
@@ -174,48 +178,61 @@ public sealed class GpuPreferences
     /// <summary>Règle la préférence (si elle diffère) et note le chemin comme géré par Corral.</summary>
     public bool Set(string exePath, GpuPreference preference)
     {
-        if (Get(exePath) == preference && managed.Contains(exePath))
+        if (Get(exePath) == preference && managed.ContainsKey(exePath))
             return false;
         using var hive = Hive();
         if (hive == null)
             return false;
         using var key = hive.CreateSubKey(keyPath);
-        key.SetValue(exePath, $"GpuPreference={(int)preference};");
-        managed.Add(exePath);
-        SaveManaged();
+        var previous = key.GetValue(exePath) as string;
+        if (managed.TryAdd(exePath, previous))
+            SaveManaged(); // avant l'écriture : après un plantage, la valeur d'avant est connue
+        // Windows range d'autres options dans la même valeur (SwapEffectUpgradeEnable…) : on les garde
+        var others = (previous ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Where(p => !p.StartsWith("GpuPreference="));
+        key.SetValue(exePath, string.Concat(others.Select(p => p + ";")) + $"GpuPreference={(int)preference};");
         return true;
     }
 
-    /// <summary>Retire les préférences posées par Corral pour les chemins qui ne sont plus visés.</summary>
+    /// <summary>Remet la valeur d'avant pour les chemins qui ne sont plus visés.</summary>
     public List<string> RemoveExcept(IEnumerable<string> stillWanted)
     {
         var keep = new HashSet<string>(stillWanted, StringComparer.OrdinalIgnoreCase);
-        var removed = managed.Where(p => !keep.Contains(p)).ToList();
+        var removed = managed.Keys.Where(p => !keep.Contains(p)).ToList();
         if (removed.Count == 0)
             return removed;
-        using (var hive = Hive())
-        using (var key = hive?.OpenSubKey(keyPath, writable: true))
+        using var hive = Hive();
+        if (hive == null)
+            return new(); // personne n'est connecté : rien n'est oublié, ce sera fait plus tard
+        using var key = hive.OpenSubKey(keyPath, writable: true);
+        foreach (var path in removed)
         {
-            foreach (var path in removed)
+            if (managed[path] is { } previous)
+                key?.SetValue(path, previous);
+            else
                 key?.DeleteValue(path, throwOnMissingValue: false);
+            managed.Remove(path);
         }
-        managed.ExceptWith(removed);
         SaveManaged();
         return removed;
     }
 
-    HashSet<string> LoadManaged()
+    Dictionary<string, string?> LoadManaged()
     {
         try
         {
             if (managedFile != null && File.Exists(managedFile))
-                return new HashSet<string>(JsonSerializer.Deserialize<List<string>>(File.ReadAllText(managedFile)) ?? new(), StringComparer.OrdinalIgnoreCase);
+            {
+                var json = File.ReadAllText(managedFile);
+                return json.TrimStart().StartsWith('[') // jusqu'à la 3.9.0 : liste de chemins, sans la valeur d'avant
+                    ? JsonSerializer.Deserialize<List<string>>(json)!.ToDictionary(p => p, _ => (string?)null, StringComparer.OrdinalIgnoreCase)
+                    : new(JsonSerializer.Deserialize<Dictionary<string, string?>>(json) ?? new(), StringComparer.OrdinalIgnoreCase);
+            }
         }
         catch (Exception ex)
         {
             Log.Error("Lecture des préférences GPU gérées", ex);
         }
-        return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return new(StringComparer.OrdinalIgnoreCase);
     }
 
     void SaveManaged()
@@ -225,7 +242,7 @@ public sealed class GpuPreferences
         // Fichier temporaire puis remplacement : un fichier abîmé ferait oublier les préférences à retirer
         try
         {
-            File.WriteAllText(managedFile + ".tmp", JsonSerializer.Serialize(managed.ToList()));
+            File.WriteAllText(managedFile + ".tmp", JsonSerializer.Serialize(managed));
             File.Move(managedFile + ".tmp", managedFile, overwrite: true);
         }
         catch (Exception ex) { Log.Error("Enregistrement des préférences GPU gérées", ex); }

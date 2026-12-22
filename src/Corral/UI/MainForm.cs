@@ -1,4 +1,5 @@
-﻿using Corral.Core;
+﻿using System.Text.Json;
+using Corral.Core;
 using Corral.Models;
 
 namespace Corral.UI;
@@ -98,10 +99,11 @@ public sealed partial class MainForm : Form
 
         VisibleChanged += (_, _) =>
         {
-            shown = Visible;
+            UpdateShown();
             if (!Visible)
                 SaveWindow();
         };
+        SizeChanged += (_, _) => UpdateShown();
         engine.SnapshotReady += OnSnapshot;
         Theme.Changed += OnThemeChanged;
         RefreshRules();
@@ -150,9 +152,7 @@ public sealed partial class MainForm : Form
             banner.Controls.Add(new Label { Text = "", Font = Ui.Icons, AutoSize = true, Tag = Theme.HintTag, Margin = new Padding(0, 0, 8, 0) });
             banner.Controls.Add(new Label
             {
-                Text = Policies.StandardUser && !Policies.Current.LockSettings
-                    ? Tr("Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.", "Restricted to administrators of this PC: these settings are read-only.")
-                    : Tr("Géré par votre organisation : ces réglages sont en lecture seule.", "Managed by your organization: these settings are read-only."),
+                Text = LockedText,
                 AutoSize = true,
                 Tag = Theme.HintTag,
             });
@@ -168,6 +168,19 @@ public sealed partial class MainForm : Form
 
     /// <summary>Page verrouillée (stratégie, réglage géré ou compte standard). Les mises à jour d'état doivent la lire.</summary>
     bool Locked(string page) => Policies.Current.Locks(page, settings);
+
+    static string LockedText => Policies.StandardUser && !Policies.Current.LockSettings
+        ? Tr("Réservé aux administrateurs de ce PC : ces réglages sont en lecture seule.", "Restricted to administrators of this PC: these settings are read-only.")
+        : Tr("Géré par votre organisation : ces réglages sont en lecture seule.", "Managed by your organization: these settings are read-only.");
+
+    /// <summary>Action lancée hors de la page verrouillée (raccourci, menu, autre page) : on l'explique, le service la refuserait.</summary>
+    bool Refused(string page)
+    {
+        if (!Locked(page))
+            return false;
+        MessageBox.Show(this, LockedText, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return true;
+    }
 
     /// <summary>
     /// Verrou : les commandes sont désactivées une à une, les libellés restent actifs. Un conteneur désactivé
@@ -256,6 +269,9 @@ public sealed partial class MainForm : Form
         "Réglages" => "Settings",
         _ => id,
     };
+
+    /// <summary>Fenêtre cachée ou réduite : l'historique continue, l'affichage n'est plus rafraîchi.</summary>
+    void UpdateShown() => shown = Visible && WindowState != FormWindowState.Minimized;
 
     bool IsPageVisible(string title) => pages.FirstOrDefault(p => p.Title == title).Page?.Visible == true;
 
@@ -374,7 +390,6 @@ public sealed partial class MainForm : Form
         }
         SaveWindow();
         engine.SnapshotReady -= OnSnapshot;
-        engine.FanStateChanged -= OnFanState;
         base.OnFormClosing(e);
     }
 
@@ -468,6 +483,8 @@ public sealed partial class MainForm : Form
     /// <param name="userEdit">Vrai pour un vrai changement de réglage ; faux pour une simple position de fenêtre (ne remplace pas un fichier illisible).</param>
     void SaveSettings(bool userEdit = true)
     {
+        if (loading) // contrôles en cours de remplissage (ReloadSettings) : rien de nouveau à enregistrer
+            return;
         if (Policies.StandardUser)
             return; // le service refuserait (et noterait un refus à chaque fermeture de la fenêtre)
         try
@@ -482,6 +499,46 @@ public sealed partial class MainForm : Form
             MessageBox.Show(this, Tr("Impossible d'enregistrer la configuration : ", "Unable to save the settings: ") + ex.Message, Text,
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    /// <summary>
+    /// Réglages modifiés ailleurs (ligne de commande, interface d'une autre session) : déjà appliqués par le service.
+    /// Tout est repris, sinon notre prochain enregistrement remettrait nos anciennes valeurs. Une page n'est rechargée
+    /// que si ses réglages ont changé, pour ne pas effacer une saisie en cours.
+    /// </summary>
+    public void ReloadSettings(Settings incoming)
+    {
+        incoming.Normalize();
+        var before = RuleStore.Clone(settings);
+        bool Changed(Func<Settings, object?> part) => JsonSerializer.Serialize(part(before)) != JsonSerializer.Serialize(part(incoming));
+        foreach (var p in typeof(Settings).GetProperties())
+            if (p.Name is not (nameof(Settings.Window) or nameof(Settings.Overlay))) // fenêtres de cette session
+                p.SetValue(settings, p.GetValue(incoming));
+        loading = true;
+        try
+        {
+            if (Changed(s => new { s.Rules, s.Profiles, s.ActiveProfile }))
+            {
+                rulesBanner.Hide(); // « Annuler » remettrait les anciennes règles par-dessus celles-ci
+                profileButton.Text = ProfileButtonText();
+                RefreshRules();
+            }
+            if (Changed(s => new { s.ProBalance, s.NotifyProBalance }))
+            {
+                processBanner.Hide(); // son « Annuler » vise les anciennes exclusions
+                LoadProBalance();
+            }
+            if (Changed(s => s.GameMode))
+                LoadGameSettings();
+            if (Changed(s => new { s.ForegroundBoost, s.IdleSaver, s.MemoryCleanup }))
+                LoadOptimizations();
+            reloadOptions?.Invoke();
+        }
+        finally { loading = false; }
+        if (Changed(s => s.TrayCpuIcon))
+            DisplayChanged?.Invoke();
+        if (Changed(s => s.Hotkeys))
+            HotkeysChanged?.Invoke();
     }
 
     static NumericUpDown Num(int min, int max) => new() { Minimum = min, Maximum = max, Width = 72, TextAlign = HorizontalAlignment.Right };

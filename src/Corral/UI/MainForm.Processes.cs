@@ -328,7 +328,7 @@ public sealed partial class MainForm
 
     void ExcludeFromProBalance()
     {
-        if (SelectedItem?.Row is not { } row)
+        if (SelectedItem?.Row is not { } row || Refused("ProBalance"))
             return;
         var name = row.Name + ".exe";
         settings.ProBalance.Exclusions.Add(name);
@@ -506,6 +506,7 @@ public sealed partial class MainForm
         nav.SetStatus(snap.SystemCpu, snap.Rows.Count, snap.Paused, snap.GameMode, snap.GameTrigger);
         UpdateGameStatus(snap);
         nav.GameButton.Enabled = TrayContext.GameModeAllowed(settings); // bouton de la barre d'en-tête grisé sous verrou
+        nav.PauseButton.Enabled = TrayContext.PauseAllowed(settings);
         if (IsPageVisible("Mode Jeu"))
             RefreshGameSession(snap);
         if (IsPageVisible("ProBalance"))

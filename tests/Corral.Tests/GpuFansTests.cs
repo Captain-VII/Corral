@@ -42,7 +42,7 @@ public class GpuFansTests
             return;
         }
         _out.WriteLine($"{reading.Name} : {reading.TempC} °C, ventilateurs {string.Join(", ", reading.FanPercents)} %");
-        Assert.True(FanCurves.IsPlausible(reading.TempC));
+        Assert.True(GpuFans.IsPlausible(reading.TempC));
         Assert.All(reading.FanPercents, p => Assert.InRange(p, 0, 100));
     }
 }
